@@ -1,0 +1,57 @@
+package com.billstracker.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.billstracker.app.data.Expense
+import com.billstracker.app.data.ExpenseRepository
+import com.billstracker.app.notify.SpendNotifier
+import com.billstracker.app.sms.InboxImporter
+import com.billstracker.app.util.Dates
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = ExpenseRepository.get(app)
+
+    val expenses: StateFlow<List<Expense>?> =
+        repo.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun save(e: Expense) = viewModelScope.launch {
+        repo.save(e)
+        if (e.id != 0L) SpendNotifier.cancel(getApplication(), e.id)
+    }
+
+    fun delete(e: Expense) = viewModelScope.launch { repo.delete(e); SpendNotifier.cancel(getApplication(), e.id) }
+
+    fun ignore(e: Expense) = viewModelScope.launch { repo.ignore(e.id); SpendNotifier.cancel(getApplication(), e.id) }
+
+    fun importInbox(onDone: (Int) -> Unit) = viewModelScope.launch {
+        val n = runCatching { InboxImporter.import(getApplication()) }.getOrDefault(0)
+        onDone(n)
+    }
+
+    fun exportCsv(uri: Uri, onDone: (Boolean) -> Unit) = viewModelScope.launch {
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                val rows = repo.allOnce()
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { w ->
+                    w.write("Date,Amount,Category,Paid to,Paid using,Note\n")
+                    rows.forEach { e ->
+                        w.write(listOf(Dates.iso(e.timestamp), "%.2f".format(e.amount), e.categoryEnum.label, e.merchant, e.sourceLabel, e.note)
+                            .joinToString(",") { csv(it) })
+                        w.write("\n")
+                    }
+                } ?: error("no stream")
+            }.isSuccess
+        }
+        onDone(ok)
+    }
+
+    private fun csv(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+}

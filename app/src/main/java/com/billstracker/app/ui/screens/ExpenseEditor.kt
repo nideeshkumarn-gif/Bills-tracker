@@ -1,0 +1,357 @@
+package com.billstracker.app.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.billstracker.app.data.Expense
+import com.billstracker.app.model.Category
+import com.billstracker.app.model.SourceType
+import com.billstracker.app.sms.CategoryGuesser
+import com.billstracker.app.ui.components.color
+import com.billstracker.app.ui.theme.AmountStyle
+import com.billstracker.app.util.Dates
+import kotlinx.coroutines.launch
+import java.util.Calendar
+
+/**
+ * Bottom sheet for adding, reviewing (from an SMS) or editing an expense.
+ * Everything is one screen: amount, category tap, optional note, save.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExpenseEditorSheet(
+    initial: Expense?,
+    onSave: (Expense) -> Unit,
+    onDismiss: () -> Unit,
+    onIgnore: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun closeThen(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        ExpenseEditor(
+            initial = initial,
+            onSave = { e -> closeThen { onSave(e) } },
+            onIgnore = onIgnore?.let { f -> { closeThen(f) } },
+            onDelete = onDelete?.let { f -> { closeThen(f) } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun ExpenseEditor(
+    initial: Expense?,
+    onSave: (Expense) -> Unit,
+    onIgnore: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    val isNew = initial == null || initial.id == 0L
+    val fromSms = initial?.fromSms == true
+    val reviewing = initial?.pending == true
+
+    var amount by rememberSaveable { mutableStateOf(initial?.amount?.let { fmtAmount(it) } ?: "") }
+    var merchant by rememberSaveable { mutableStateOf(initial?.merchant ?: "") }
+    var category by rememberSaveable { mutableStateOf(initial?.categoryEnum ?: Category.FOOD) }
+    var userPickedCategory by rememberSaveable { mutableStateOf(!isNew) }
+    var source by rememberSaveable { mutableStateOf(initial?.sourceEnum ?: SourceType.UPI) }
+    var note by rememberSaveable { mutableStateOf(initial?.note ?: "") }
+    var time by rememberSaveable { mutableLongStateOf(initial?.timestamp ?: System.currentTimeMillis()) }
+    var showDate by remember { mutableStateOf(false) }
+
+    val amountFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (initial == null) runCatching { amountFocus.requestFocus() } }
+
+    val parsedAmount = amount.replace(",", "").toDoubleOrNull()
+    val canSave = parsedAmount != null && parsedAmount > 0
+
+    fun save() {
+        if (!canSave) return
+        val base = initial ?: Expense(amount = 0.0)
+        onSave(
+            base.copy(
+                amount = parsedAmount!!,
+                merchant = merchant.trim(),
+                category = category.name,
+                sourceType = source.name,
+                note = note.trim(),
+                timestamp = time,
+                pending = false,
+            )
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .imePadding()
+            .navigationBarsPadding()
+            .padding(bottom = 16.dp),
+    ) {
+        // Header
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when { reviewing -> "New spend detected"; isNew -> "Add expense"; else -> "Edit expense" },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                if (fromSms && initial != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Sms, null, Modifier.padding(end = 4.dp).height(14.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "${initial.sourceLabel} · ${Dates.dateTime(initial.timestamp)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (onDelete != null && !isNew) {
+                TextButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.Delete, null); Spacer(Modifier.width(4.dp)); Text("Delete")
+                }
+            }
+        }
+
+        // Amount
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("₹", style = AmountStyle, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(
+                value = amount,
+                onValueChange = { v -> if (v.length <= 12 && v.all { it.isDigit() || it == '.' || it == ',' }) amount = v },
+                textStyle = AmountStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                singleLine = true,
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                modifier = Modifier.weight(1f).focusRequester(amountFocus),
+                decorationBox = { inner ->
+                    Box {
+                        if (amount.isEmpty()) Text("0", style = AmountStyle, color = MaterialTheme.colorScheme.outline)
+                        inner()
+                    }
+                },
+            )
+        }
+
+        // Paid to
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = merchant,
+            onValueChange = {
+                merchant = it
+                if (!userPickedCategory) CategoryGuesser.guess(it).takeIf { c -> c != Category.OTHERS }?.let { c -> category = c }
+            },
+            label = { Text("Paid to") },
+            placeholder = { Text("Shop, person or app") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+        )
+
+        // Category grid
+        Spacer(Modifier.height(16.dp))
+        Text("Category", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 4,
+        ) {
+            Category.entries.forEach { c ->
+                CategoryTile(c, selected = c == category, modifier = Modifier.weight(1f)) {
+                    category = c; userPickedCategory = true
+                }
+            }
+            // Keep the last row's tiles the same width as the others.
+            repeat((4 - Category.entries.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
+        }
+
+        // Source
+        Spacer(Modifier.height(16.dp))
+        Text("Paid using", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SourceType.entries.forEach { s ->
+                FilterChip(
+                    selected = s == source,
+                    onClick = { source = s },
+                    label = { Text("${s.emoji} ${if (s == initial?.sourceEnum && initial.sourceName.isNotBlank()) initial.sourceName else s.label}") },
+                )
+            }
+        }
+
+        // Note + date
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text("Note (optional)") },
+            placeholder = { Text("What was it for?") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { save() }),
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier
+                .clip(MaterialTheme.shapes.small)
+                .clickable { showDate = true }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(Dates.dateTime(time), style = MaterialTheme.typography.bodyMedium)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = { save() },
+            enabled = canSave,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Icon(Icons.Filled.Check, null); Spacer(Modifier.width(8.dp))
+            Text(if (reviewing) "Save" else if (isNew) "Add expense" else "Save changes", fontSize = 16.sp)
+        }
+        if (onIgnore != null && reviewing) {
+            TextButton(onClick = onIgnore, modifier = Modifier.fillMaxWidth()) {
+                Text("Not a spend, remove it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    if (showDate) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = time)
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { picked ->
+                        // Keep the time of day, change only the date.
+                        val old = Calendar.getInstance().apply { timeInMillis = time }
+                        val utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = picked }
+                        time = Calendar.getInstance().apply {
+                            set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH),
+                                old.get(Calendar.HOUR_OF_DAY), old.get(Calendar.MINUTE), 0)
+                        }.timeInMillis
+                    }
+                    showDate = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+}
+
+@Composable
+private fun CategoryTile(c: Category, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(
+        if (selected) c.color().copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh, label = "tile",
+    )
+    val border = if (selected) c.color() else Color.Transparent
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.medium)
+            .background(bg)
+            .border(2.dp, border, MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(c.emoji, fontSize = 22.sp)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            c.label.substringBefore(" &").substringBefore(" "),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+private fun fmtAmount(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(v)

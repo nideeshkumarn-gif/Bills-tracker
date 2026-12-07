@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Bills Tracker</string>
+    <string name="shortcut_add">Add expense</string>
+</resources>
