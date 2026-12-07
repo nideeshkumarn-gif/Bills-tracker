@@ -156,6 +156,7 @@ class MainActivity : FragmentActivity() {
     private fun MainScaffold(smsOk: Boolean, notifOk: Boolean, requestPermissions: () -> Unit) {
         val vm: MainViewModel = viewModel()
         val expenses by vm.expenses.collectAsStateWithLifecycle()
+        val customCategories by vm.customCategories.collectAsStateWithLifecycle()
         val settings by store.state.collectAsStateWithLifecycle()
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var editing by remember { mutableStateOf<Expense?>(null) }
@@ -221,9 +222,12 @@ class MainActivity : FragmentActivity() {
                             onChangePin = { changingPin = true },
                             onImport = {
                                 if (!smsOk) requestPermissions()
-                                else vm.importInbox { n -> toast(if (n == 0) "No new spends found" else "Added $n spends") }
+                                else vm.importInbox { n -> toast(if (n == 0) "Nothing new found" else "Added $n entries") }
                             },
                             onExport = { exportLauncher.launch("bills-tracker-export.csv") },
+                            customCategories = customCategories,
+                            onSaveCategory = { vm.saveCategory(it) },
+                            onDeleteCategory = { vm.deleteCategory(it) },
                         )
                     }
                 }

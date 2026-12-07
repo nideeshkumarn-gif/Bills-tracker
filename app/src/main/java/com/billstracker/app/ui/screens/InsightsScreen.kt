@@ -41,11 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.billstracker.app.data.Expense
-import com.billstracker.app.model.Category
+import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.ui.components.BarChart
 import com.billstracker.app.ui.components.CategoryBadge
 import com.billstracker.app.ui.components.DonutChart
 import com.billstracker.app.ui.components.ExpenseRow
+import com.billstracker.app.ui.components.IncomeGreen
 import com.billstracker.app.ui.components.SectionTitle
 import com.billstracker.app.ui.components.Slice
 import com.billstracker.app.ui.components.color
@@ -59,15 +60,21 @@ import kotlin.math.roundToInt
 @Composable
 fun InsightsScreen(expenses: List<Expense>, contentPadding: PaddingValues, onOpen: (Expense) -> Unit) {
     var offset by rememberSaveable { mutableIntStateOf(0) }
-    var drillCategory by remember { mutableStateOf<Category?>(null) }
+    var drillCategory by remember { mutableStateOf<CategoryInfo?>(null) }
 
     val (start, end) = Dates.monthRange(offset)
     val (prevStart, prevEnd) = Dates.monthRange(offset - 1)
-    val month = expenses.filter { it.timestamp in start until end }
+    val monthAll = expenses.filter { it.timestamp in start until end }
+    val month = monthAll.filter { !it.isIncome }
+    val incomeList = monthAll.filter { it.isIncome }
     val total = month.sumOf { it.amount }
-    val prevTotal = expenses.filter { it.timestamp in prevStart until prevEnd }.sumOf { it.amount }
+    val incomeTotal = incomeList.sumOf { it.amount }
+    val prevTotal = expenses.filter { !it.isIncome && it.timestamp in prevStart until prevEnd }.sumOf { it.amount }
 
-    val byCategory = month.groupBy { it.categoryEnum }
+    val byIncomeCategory = incomeList.groupBy { it.categoryInfo }
+        .map { (c, l) -> Triple(c, l.sumOf { it.amount }, l.size) }
+        .sortedByDescending { it.second }
+    val byCategory = month.groupBy { it.categoryInfo }
         .map { (c, l) -> Triple(c, l.sumOf { it.amount }, l.size) }
         .sortedByDescending { it.second }
     val bySource = month.groupBy { it.sourceLabel }
@@ -136,8 +143,34 @@ fun InsightsScreen(expenses: List<Expense>, contentPadding: PaddingValues, onOpe
         }
 
         if (byCategory.isNotEmpty()) item { SectionTitle("By category", Modifier.padding(horizontal = 4.dp)) }
-        items(byCategory, key = { it.first.name }) { (c, amount, count) ->
+        items(byCategory, key = { it.first.key }) { (c, amount, count) ->
             CategoryShareRow(c, amount, count, if (total > 0) (amount / total).toFloat() else 0f) { drillCategory = c }
+        }
+
+        if (incomeList.isNotEmpty()) item {
+            SectionTitle("Income", Modifier.padding(horizontal = 4.dp))
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Received", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("+" + Money.format(incomeTotal), style = MaterialTheme.typography.titleLarge, color = IncomeGreen, fontWeight = FontWeight.Bold)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(Money.format(total), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        val net = incomeTotal - total
+                        Text(if (net >= 0) "Saved" else "Overspent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(Money.format(abs(net)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                            color = if (net >= 0) IncomeGreen else MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        items(byIncomeCategory, key = { "in-" + it.first.key }) { (c, amount, count) ->
+            CategoryShareRow(c, amount, count, if (incomeTotal > 0) (amount / incomeTotal).toFloat() else 0f) { drillCategory = c }
         }
 
         if (month.isNotEmpty()) item {
@@ -174,7 +207,7 @@ fun InsightsScreen(expenses: List<Expense>, contentPadding: PaddingValues, onOpe
     }
 
     drillCategory?.let { c ->
-        val list = month.filter { it.categoryEnum == c }
+        val list = monthAll.filter { it.categoryInfo.key == c.key && it.isIncome == c.income }
         ModalBottomSheet(
             onDismissRequest = { drillCategory = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
@@ -196,7 +229,7 @@ fun InsightsScreen(expenses: List<Expense>, contentPadding: PaddingValues, onOpe
 }
 
 @Composable
-private fun CategoryShareRow(c: Category, amount: Double, count: Int, share: Float, onClick: () -> Unit) {
+private fun CategoryShareRow(c: CategoryInfo, amount: Double, count: Int, share: Float, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

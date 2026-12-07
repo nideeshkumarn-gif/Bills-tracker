@@ -44,7 +44,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.billstracker.app.data.CustomCategory
 import com.billstracker.app.settings.Palette
+import com.billstracker.app.ui.components.CategoryBadge
+import com.billstracker.app.ui.components.CategoryDialog
 import com.billstracker.app.settings.Settings
 import com.billstracker.app.settings.ThemeMode
 import com.billstracker.app.util.Money
@@ -61,8 +64,13 @@ fun SettingsScreen(
     onChangePin: () -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    customCategories: List<CustomCategory> = emptyList(),
+    onSaveCategory: (CustomCategory) -> Unit = {},
+    onDeleteCategory: (CustomCategory) -> Unit = {},
 ) {
     var budgetDialog by remember { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf<CustomCategory?>(null) }
+    var newCategory by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -116,7 +124,29 @@ fun SettingsScreen(
             if (!smsGranted || !notificationsGranted) {
                 LinkRow("Allow SMS & notifications", "Needed to catch spends automatically", onRequestPermissions)
             }
-            LinkRow("Import last 30 days", "Find spends in SMS already on your phone", onImport)
+            LinkRow("Import last 30 days", "Find spends and money received in SMS already on your phone", onImport)
+        }
+
+        Group("Your categories") {
+            customCategories.forEach { c ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { editingCategory = c }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CategoryBadge(c.toInfo(), 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.titleSmall)
+                        Text(if (c.income) "Income" else "Expense", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            LinkRow(
+                "Add a category",
+                if (customCategories.isEmpty()) "Make your own, like Pets, Kids or Side income" else null,
+            ) { newCategory = true }
         }
 
         Group("Budget") {
@@ -143,7 +173,7 @@ fun SettingsScreen(
         }
 
         Group("Your data") {
-            LinkRow("Export to spreadsheet (CSV)", "Save all expenses as a file", onExport)
+            LinkRow("Export to spreadsheet (CSV)", "Save all expenses and income as a file", onExport)
         }
 
         Text(
@@ -151,6 +181,18 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
+        )
+    }
+
+    if (newCategory || editingCategory != null) {
+        val c = editingCategory
+        CategoryDialog(
+            initial = c,
+            income = c?.income ?: false,
+            lockType = false,
+            onDismiss = { newCategory = false; editingCategory = null },
+            onSave = { onSaveCategory(it); newCategory = false; editingCategory = null },
+            onDelete = c?.let { { onDeleteCategory(it); editingCategory = null } },
         )
     }
 

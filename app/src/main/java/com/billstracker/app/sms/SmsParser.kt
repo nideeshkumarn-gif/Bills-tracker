@@ -3,7 +3,10 @@ package com.billstracker.app.sms
 import com.billstracker.app.model.Category
 import com.billstracker.app.model.SourceType
 
-/** A spend recognised from a bank / card / UPI / wallet SMS. */
+/**
+ * A spend (or, when [isCredit], money received) recognised from a bank / card / UPI / wallet SMS.
+ * For income, [merchant] is who the money came from.
+ */
 data class ParsedSpend(
     val amount: Double,
     val merchant: String,
@@ -11,6 +14,9 @@ data class ParsedSpend(
     val bank: String?,
     val last4: String?,
     val isAtm: Boolean,
+    val isCredit: Boolean = false,
+    /** Income category picked from the SMS wording (salary, refund, interest…). */
+    val incomeHint: Category? = null,
 ) {
     /** e.g. "HDFC Bank ••1234" or "UPI". */
     val sourceName: String
@@ -20,7 +26,11 @@ data class ParsedSpend(
         }
 
     val suggestedCategory: Category
-        get() = if (isAtm) Category.CASH else CategoryGuesser.guess(merchant)
+        get() = when {
+            isCredit -> incomeHint ?: Category.OTHER_INCOME
+            isAtm -> Category.CASH
+            else -> CategoryGuesser.guess(merchant)
+        }
 }
 
 /**
@@ -119,6 +129,99 @@ object SmsParser {
     )
     private val instrumentWords = Regex("""(?i)\b(a/c|account|acct|card|your|bank a/c)\b""")
     private val dateLike = Regex("""(?i)^\d{1,2}[-/ ]?(?:\d{1,2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)""")
+
+    /** A spend or, failing that, money received. */
+    fun parseAny(sender: String?, body: String): ParsedSpend? = parse(sender, body) ?: parseCredit(sender, body)
+
+    // ---- Money received ----
+
+    private val creditVerb = Regex(
+        """(?i)\b(credited|deposited|received|refund(?:ed)?|cashback|reversed|reversal|added to (?:your )?(?:a/c|account|wallet))\b"""
+    )
+    private val debitVerb = Regex("""(?i)\b(debited|spent|withdrawn|sent|paid|purchase[d]?|deducted)\b""")
+    private val refundWords = Regex("""(?i)\b(refund(?:ed)?|cashback|reversed|reversal)\b""")
+    private val creditIgnore = Regex(
+        """(?i)(\botp\b|one time password|verification code|will be credited|to be credited|shall be credited|would be credited|""" +
+            """received towards|towards your (?:\w+ )*(?:credit )?card|credit card payment|payment (?:of .{0,30})?(?:has been |is |was )?received|""" +
+            """received (?:your |the )?payment|thank you for (?:your |the )?payment|bill payment|""" +
+            """has requested|collect request|requested money|requesting|declined|\bfailed\b|unsuccessful|""" +
+            """\boffer\b|eligible|pre-?approved|\bapply\b|\bwin\b|\bwon\b|up ?to rs|upto|\bget rs|loan of|reward points?)"""
+    )
+    private val creditAmount = Regex("""(?i)\b(?:credited|deposited|received)\s+(?:by|for|of|with)?\s*$NUM""")
+    private val neftPayer = Regex("""(?i)\b(?:neft|imps|rtgs)[ -]?cr-[a-z0-9]+-([a-z][a-z0-9 .&']{1,40})""")
+    private val payerPatterns = listOf(
+        Regex("""(?i)\bfrom\s+([a-z0-9][a-z0-9 .&'*_@-]{1,40})"""),
+        Regex("""(?i)\bby\s+([a-z][a-z0-9 .&'*_@-]{1,40})"""),
+        Regex("""(?i)\binfo:?\s*([a-z0-9 .&*/_-]{2,40})"""),
+    )
+    private val salaryWords = Regex("""(?i)\b(salary|sal(?:ary)? for|payroll|\bsal\b)""")
+    private val interestWords = Regex("""(?i)\b(interest|int\.? ?(?:pd|paid|cr)|dividend|div\b)""")
+
+    /** Reads an SMS that says money came in (credited / received / refund). Returns null for anything else. */
+    fun parseCredit(sender: String?, body: String): ParsedSpend? {
+        val text = body.replace('\n', ' ').replace(Regex("""\s+"""), " ").trim()
+        if (text.isEmpty()) return null
+        if (creditIgnore.containsMatchIn(text)) return null
+        if (!creditVerb.containsMatchIn(text)) return null
+        val isRefund = refundWords.containsMatchIn(text)
+        // "Debited from your a/c and credited to X" is a spend, unless it is a refund of an earlier purchase.
+        if (debitVerb.containsMatchIn(text) && !isRefund) return null
+        if (!instrument.containsMatchIn(text)) return null
+
+        val amount = findAmount(text)
+            ?: creditAmount.find(text)?.groupValues?.get(1)?.replace(",", "")?.trimEnd('.')?.toDoubleOrNull()
+            ?: return null
+        if (amount <= 0.0) return null
+
+        val lower = text.lowercase()
+        val sourceType = when {
+            Regex("""debit card|\bdc\b""").containsMatchIn(lower) -> SourceType.DEBIT_CARD
+            Regex("""credit card|creditcard|\bcard\b""").containsMatchIn(lower) -> SourceType.CREDIT_CARD
+            Regex("""wallet|amazon ?pay balance|mobikwik|freecharge""").containsMatchIn(lower) -> SourceType.WALLET
+            Regex("""\bupi\b|\bvpa\b|@[a-z]{2,}""").containsMatchIn(lower) -> SourceType.UPI
+            else -> SourceType.BANK_ACCOUNT
+        }
+        val hint = when {
+            isRefund -> Category.REFUNDS
+            salaryWords.containsMatchIn(text) -> Category.SALARY
+            interestWords.containsMatchIn(text) -> Category.INTEREST
+            else -> Category.RECEIVED
+        }
+        val bank = detectBank(sender, text)
+        val last4 = last4Regex.find(text)?.groupValues?.get(1)?.takeLast(4)
+        val refundFrom = if (isRefund) merchantPatterns.first().find(text)?.let { clean(it.groupValues[1]) } else null
+        val payer = refundFrom ?: findPayer(text) ?: when {
+            isRefund -> "Refund"
+            hint == Category.SALARY -> "Salary"
+            hint == Category.INTEREST -> "Interest"
+            sourceType == SourceType.UPI -> "UPI received"
+            else -> "Bank credit"
+        }
+        return ParsedSpend(amount, payer, sourceType, bank, last4, isAtm = false, isCredit = true, incomeHint = hint)
+    }
+
+    private fun findPayer(text: String): String? {
+        vpaPattern.find(text)?.let { m -> cleanVpa(m.groupValues[1])?.let { return it } }
+        upiPathPattern.find(text)?.let { m -> clean(m.groupValues[1])?.let { return it } }
+        neftPayer.find(text)?.let { m -> clean(m.groupValues[1])?.let { return it } }
+        for (p in payerPatterns) {
+            for (m in p.findAll(text)) {
+                val raw = m.groupValues[1]
+                if (raw.contains('@')) {
+                    cleanVpa(raw.trim().split(' ').first())?.let { return it }
+                    continue
+                }
+                if (dateLike.containsMatchIn(raw.trim())) continue
+                val candidate = clean(raw) ?: continue
+                if (instrumentWords.containsMatchIn(candidate)) continue
+                if (Regex("""(?i)^(neft|imps|rtgs|upi|transfer|cash|a/c linked.*|linked.*|(?:rs|inr)\.?\s*\d.*)$""").matches(candidate)) continue
+                return candidate
+            }
+        }
+        return null
+    }
+
+    // ---- Spends ----
 
     fun parse(sender: String?, body: String): ParsedSpend? {
         val text = body.replace('\n', ' ').replace(Regex("""\s+"""), " ").trim()
@@ -238,7 +341,7 @@ object SmsParser {
     }
 }
 
-/** Guesses a category from the merchant name using keyword rules. */
+/** Guesses a spend category from the merchant name using keyword rules. */
 object CategoryGuesser {
     private val rules: List<Pair<Category, Regex>> = listOf(
         Category.FOOD to "swiggy|zomato|restaurant|restro|cafe|caf[eé]|coffee|starbucks|ccd|domino'?s|pizza|mcdonald'?s|kfc|burger|eatsure|barbeque|biryani|food|foods|dine|dining|bakery|bakers|chai|tea|juice|subway|haldiram|eatfit|box8|faasos|behrouz|dunkin|baskin|ice cream|sweets",

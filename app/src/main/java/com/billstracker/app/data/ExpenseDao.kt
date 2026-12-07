@@ -28,8 +28,26 @@ interface ExpenseDao {
     @Delete
     suspend fun delete(expense: Expense)
 
-    @Query("SELECT category FROM expenses WHERE merchant = :merchant AND merchant != '' AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1")
-    suspend fun lastCategoryFor(merchant: String): String?
+    @Query("SELECT category FROM expenses WHERE merchant = :merchant AND merchant != '' AND isIncome = :income AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1")
+    suspend fun lastCategoryFor(merchant: String, income: Boolean): String?
+
+    @Query("UPDATE expenses SET category = :to WHERE category = :from")
+    suspend fun moveCategory(from: String, to: String)
+
+    @Query("SELECT * FROM custom_categories ORDER BY name COLLATE NOCASE")
+    fun observeCustomCategories(): Flow<List<CustomCategory>>
+
+    @Query("SELECT * FROM custom_categories ORDER BY name COLLATE NOCASE")
+    suspend fun customCategoriesOnce(): List<CustomCategory>
+
+    @Insert
+    suspend fun insertCategory(c: CustomCategory): Long
+
+    @Update
+    suspend fun updateCategory(c: CustomCategory)
+
+    @Delete
+    suspend fun deleteCategory(c: CustomCategory)
 
     @Query("SELECT * FROM expenses WHERE ignored = 0 ORDER BY timestamp DESC")
     suspend fun allOnce(): List<Expense>

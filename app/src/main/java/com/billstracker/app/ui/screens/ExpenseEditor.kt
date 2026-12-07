@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Sms
@@ -57,6 +58,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,8 +71,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billstracker.app.data.Categories
 import com.billstracker.app.data.Expense
+import com.billstracker.app.data.ExpenseRepository
 import com.billstracker.app.model.Category
+import com.billstracker.app.model.CategoryInfo
+import com.billstracker.app.ui.components.CategoryDialog
 import com.billstracker.app.model.SourceType
 import com.billstracker.app.sms.CategoryGuesser
 import com.billstracker.app.ui.components.color
@@ -120,12 +131,26 @@ fun ExpenseEditor(
 
     var amount by rememberSaveable { mutableStateOf(initial?.amount?.let { fmtAmount(it) } ?: "") }
     var merchant by rememberSaveable { mutableStateOf(initial?.merchant ?: "") }
-    var category by rememberSaveable { mutableStateOf(initial?.categoryEnum ?: Category.FOOD) }
+    var isIncome by rememberSaveable { mutableStateOf(initial?.isIncome ?: false) }
+    var category by rememberSaveable { mutableStateOf(initial?.category ?: Category.FOOD.name) }
     var userPickedCategory by rememberSaveable { mutableStateOf(!isNew) }
     var source by rememberSaveable { mutableStateOf(initial?.sourceEnum ?: SourceType.UPI) }
     var note by rememberSaveable { mutableStateOf(initial?.note ?: "") }
     var time by rememberSaveable { mutableLongStateOf(initial?.timestamp ?: System.currentTimeMillis()) }
     var showDate by remember { mutableStateOf(false) }
+    var addingCategory by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = Categories.forPicker(isIncome)
+
+    fun switchType(income: Boolean) {
+        if (income == isIncome) return
+        isIncome = income
+        if (Categories.of(category, income).income != income || Categories.of(category, income).key != category) {
+            category = (if (income) Category.RECEIVED else Category.FOOD).name
+            userPickedCategory = false
+        }
+    }
 
     val amountFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (initial == null) runCatching { amountFocus.requestFocus() } }
@@ -140,8 +165,9 @@ fun ExpenseEditor(
             base.copy(
                 amount = parsedAmount!!,
                 merchant = merchant.trim(),
-                category = category.name,
+                category = category,
                 sourceType = source.name,
+                isIncome = isIncome,
                 note = note.trim(),
                 timestamp = time,
                 pending = false,
@@ -152,6 +178,8 @@ fun ExpenseEditor(
     Column(
         Modifier
             .fillMaxWidth()
+            // Scrolling the form must never drag the sheet closed; only the handle does that.
+            .nestedScroll(KeepSheetOpen)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .imePadding()
@@ -162,7 +190,11 @@ fun ExpenseEditor(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    when { reviewing -> "New spend detected"; isNew -> "Add expense"; else -> "Edit expense" },
+                    when {
+                        reviewing -> if (isIncome) "Money received" else "New spend detected"
+                        isNew -> if (isIncome) "Add income" else "Add expense"
+                        else -> if (isIncome) "Edit income" else "Edit expense"
+                    },
                     style = MaterialTheme.typography.titleLarge,
                 )
                 if (fromSms && initial != null) {
@@ -183,8 +215,15 @@ fun ExpenseEditor(
             }
         }
 
+        // Expense / income
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !isIncome, onClick = { switchType(false) }, label = { Text("Expense") })
+            FilterChip(selected = isIncome, onClick = { switchType(true) }, label = { Text("Income") })
+        }
+
         // Amount
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -193,7 +232,7 @@ fun ExpenseEditor(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("₹", style = AmountStyle, color = MaterialTheme.colorScheme.primary)
+            Text(if (isIncome) "+₹" else "₹", style = AmountStyle, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
             BasicTextField(
                 value = amount,
@@ -218,10 +257,10 @@ fun ExpenseEditor(
             value = merchant,
             onValueChange = {
                 merchant = it
-                if (!userPickedCategory) CategoryGuesser.guess(it).takeIf { c -> c != Category.OTHERS }?.let { c -> category = c }
+                if (!userPickedCategory && !isIncome) CategoryGuesser.guess(it).takeIf { c -> c != Category.OTHERS }?.let { c -> category = c.name }
             },
-            label = { Text("Paid to") },
-            placeholder = { Text("Shop, person or app") },
+            label = { Text(if (isIncome) "Received from" else "Paid to") },
+            placeholder = { Text(if (isIncome) "Employer, person or app" else "Shop, person or app") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
@@ -238,18 +277,19 @@ fun ExpenseEditor(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             maxItemsInEachRow = 4,
         ) {
-            Category.entries.forEach { c ->
-                CategoryTile(c, selected = c == category, modifier = Modifier.weight(1f)) {
-                    category = c; userPickedCategory = true
+            picker.forEach { c ->
+                CategoryTile(c, selected = c.key == category, modifier = Modifier.weight(1f)) {
+                    category = c.key; userPickedCategory = true
                 }
             }
+            NewCategoryTile(Modifier.weight(1f)) { addingCategory = true }
             // Keep the last row's tiles the same width as the others.
-            repeat((4 - Category.entries.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
+            repeat((4 - (picker.size + 1) % 4) % 4) { Spacer(Modifier.weight(1f)) }
         }
 
         // Source
         Spacer(Modifier.height(16.dp))
-        Text("Paid using", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (isIncome) "Received in" else "Paid using", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SourceType.entries.forEach { s ->
@@ -295,13 +335,29 @@ fun ExpenseEditor(
             shape = MaterialTheme.shapes.large,
         ) {
             Icon(Icons.Filled.Check, null); Spacer(Modifier.width(8.dp))
-            Text(if (reviewing) "Save" else if (isNew) "Add expense" else "Save changes", fontSize = 16.sp)
+            Text(if (reviewing) "Save" else if (isNew) (if (isIncome) "Add income" else "Add expense") else "Save changes", fontSize = 16.sp)
         }
         if (onIgnore != null && reviewing) {
             TextButton(onClick = onIgnore, modifier = Modifier.fillMaxWidth()) {
-                Text("Not a spend, remove it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (isIncome) "Not income, remove it" else "Not a spend, remove it", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    if (addingCategory) {
+        CategoryDialog(
+            initial = null,
+            income = isIncome,
+            lockType = true,
+            onDismiss = { addingCategory = false },
+            onSave = { c ->
+                addingCategory = false
+                scope.launch {
+                    val id = ExpenseRepository.get(context).saveCategory(c)
+                    category = CategoryInfo.customKey(id); userPickedCategory = true
+                }
+            },
+        )
     }
 
     if (showDate) {
@@ -328,7 +384,7 @@ fun ExpenseEditor(
 }
 
 @Composable
-private fun CategoryTile(c: Category, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CategoryTile(c: CategoryInfo, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val bg by animateColorAsState(
         if (selected) c.color().copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh, label = "tile",
     )
@@ -345,13 +401,37 @@ private fun CategoryTile(c: Category, selected: Boolean, modifier: Modifier = Mo
         Text(c.emoji, fontSize = 22.sp)
         Spacer(Modifier.height(2.dp))
         Text(
-            c.label.substringBefore(" &").substringBefore(" "),
+            if (c.isCustom) c.label else c.label.substringBefore(" &").substringBefore(" "),
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
     }
+}
+
+@Composable
+private fun NewCategoryTile(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.medium)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Filled.Add, null, Modifier.height(29.dp), tint = MaterialTheme.colorScheme.primary)
+        Text("New", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+    }
+}
+
+/**
+ * Sits between the form's scroll and the bottom sheet. It soaks up any scroll or fling the form
+ * didn't use, so a gentle scroll at the top of the form no longer pulls the sheet down and closes it.
+ */
+private val KeepSheetOpen = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = available.copy(x = 0f)
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available.copy(x = 0f)
 }
 
 private fun fmtAmount(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else "%.2f".format(v)

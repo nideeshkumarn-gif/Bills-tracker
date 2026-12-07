@@ -1,9 +1,11 @@
 package com.billstracker.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.billstracker.app.model.Category
+import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.model.SourceType
 
 @Entity(tableName = "expenses", indices = [Index(value = ["smsHash"], unique = true), Index("timestamp")])
@@ -24,9 +26,13 @@ data class Expense(
     val fromSms: Boolean = false,
     val smsHash: String? = null,
     val smsBody: String? = null,
+    /** Money that came in (salary, refund, transfer received) rather than a spend. */
+    @ColumnInfo(defaultValue = "0") val isIncome: Boolean = false,
 ) {
-    val categoryEnum: Category get() = Category.of(category)
+    val categoryInfo: CategoryInfo get() = Categories.of(category, isIncome)
     val sourceEnum: SourceType get() = SourceType.of(sourceType)
-    val title: String get() = merchant.ifBlank { categoryEnum.label }
+    val title: String get() = merchant.ifBlank { categoryInfo.label }
+    /** Positive for income, negative for a spend. */
+    val signedAmount: Double get() = if (isIncome) amount else -amount
     val sourceLabel: String get() = sourceName.ifBlank { sourceEnum.label }
 }

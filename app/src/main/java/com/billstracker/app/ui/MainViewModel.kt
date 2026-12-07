@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.billstracker.app.data.CustomCategory
 import com.billstracker.app.data.Expense
 import com.billstracker.app.data.ExpenseRepository
 import com.billstracker.app.notify.SpendNotifier
@@ -27,6 +28,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (e.id != 0L) SpendNotifier.cancel(getApplication(), e.id)
     }
 
+    val customCategories: StateFlow<List<CustomCategory>> =
+        repo.customCategories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun saveCategory(c: CustomCategory) = viewModelScope.launch { repo.saveCategory(c) }
+    fun deleteCategory(c: CustomCategory) = viewModelScope.launch { repo.deleteCategory(c) }
+
     fun delete(e: Expense) = viewModelScope.launch { repo.delete(e); SpendNotifier.cancel(getApplication(), e.id) }
 
     fun ignore(e: Expense) = viewModelScope.launch { repo.ignore(e.id); SpendNotifier.cancel(getApplication(), e.id) }
@@ -41,9 +48,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val rows = repo.allOnce()
                 getApplication<Application>().contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { w ->
-                    w.write("Date,Amount,Category,Paid to,Paid using,Note\n")
+                    w.write("Date,Type,Amount,Category,Paid to / From,Account,Note\n")
                     rows.forEach { e ->
-                        w.write(listOf(Dates.iso(e.timestamp), "%.2f".format(e.amount), e.categoryEnum.label, e.merchant, e.sourceLabel, e.note)
+                        w.write(listOf(Dates.iso(e.timestamp), if (e.isIncome) "Income" else "Expense", "%.2f".format(e.amount), e.categoryInfo.label, e.merchant, e.sourceLabel, e.note)
                             .joinToString(",") { csv(it) })
                         w.write("\n")
                     }

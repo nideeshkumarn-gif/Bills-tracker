@@ -22,7 +22,7 @@ object SpendNotifier {
 
     fun createChannel(context: Context) {
         val ch = NotificationChannel(CHANNEL, "New spends", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Pops up when a bank, card or UPI SMS shows money spent"
+            description = "Pops up when a bank, card or UPI SMS shows money spent or received"
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
@@ -55,9 +55,11 @@ object SpendNotifier {
             .setAllowGeneratedReplies(false)
             .build()
 
-        val cat = e.categoryEnum
-        val title = "${Money.format(e.amount)} spent · ${e.sourceLabel}"
-        val text = "${e.title} → ${cat.emoji} ${cat.label}. Tap to change or add a note."
+        val cat = e.categoryInfo
+        val title = if (e.isIncome) "${Money.format(e.amount)} received · ${e.sourceLabel}"
+        else "${Money.format(e.amount)} spent · ${e.sourceLabel}"
+        val text = if (e.isIncome) "From ${e.title} → ${cat.emoji} ${cat.label}. Tap to change or add a note."
+        else "${e.title} → ${cat.emoji} ${cat.label}. Tap to change or add a note."
 
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_rupee)
@@ -70,7 +72,7 @@ object SpendNotifier {
             .setContentIntent(open)
             .addAction(noteAction)
             .addAction(R.drawable.ic_check, "Save as ${cat.label}", action(NotificationActionReceiver.ACTION_CONFIRM, 2))
-            .addAction(R.drawable.ic_close, "Not a spend", action(NotificationActionReceiver.ACTION_IGNORE, 3))
+            .addAction(R.drawable.ic_close, if (e.isIncome) "Not income" else "Not a spend", action(NotificationActionReceiver.ACTION_IGNORE, 3))
             .build()
 
         try {
