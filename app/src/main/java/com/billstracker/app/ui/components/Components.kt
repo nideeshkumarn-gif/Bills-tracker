@@ -53,13 +53,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.billstracker.app.data.Expense
 import com.billstracker.app.model.Category
+import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.util.Dates
 import com.billstracker.app.util.Money
 
 fun Category.color(): Color = Color(colorHex)
+fun CategoryInfo.color(): Color = Color(colorHex)
+
+/** Green used for money coming in. */
+val IncomeGreen = Color(0xFF2E9E5B)
 
 @Composable
-fun CategoryBadge(category: Category, size: Dp = 44.dp) {
+fun CategoryBadge(category: CategoryInfo, size: Dp = 44.dp) {
     Box(
         Modifier
             .size(size)
@@ -81,12 +86,12 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit, modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryBadge(e.categoryEnum)
+        CategoryBadge(e.categoryInfo)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = buildString {
-                append(if (e.note.isNotBlank()) e.note else e.categoryEnum.label)
+                append(if (e.note.isNotBlank()) e.note else e.categoryInfo.label)
                 append(" · ").append(e.sourceLabel)
             }
             Text(
@@ -96,7 +101,11 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Text("−" + Money.format(e.amount), style = MaterialTheme.typography.titleMedium)
+            Text(
+                (if (e.isIncome) "+" else "−") + Money.format(e.amount),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (e.isIncome) IncomeGreen else Color.Unspecified,
+            )
             Text(Dates.time(e.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

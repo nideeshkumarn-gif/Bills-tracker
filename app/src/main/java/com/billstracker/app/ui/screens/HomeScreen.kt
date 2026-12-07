@@ -48,11 +48,13 @@ import androidx.compose.ui.unit.dp
 import com.billstracker.app.data.Expense
 import com.billstracker.app.ui.components.CategoryBadge
 import com.billstracker.app.ui.components.ExpenseRow
+import com.billstracker.app.ui.components.IncomeGreen
 import com.billstracker.app.ui.components.SectionTitle
 import com.billstracker.app.ui.theme.heroGradient
 import com.billstracker.app.util.Dates
 import com.billstracker.app.util.Money
 import java.util.Calendar
+import kotlin.math.abs
 
 @Composable
 fun HomeScreen(
@@ -67,16 +69,18 @@ fun HomeScreen(
     val (monthStart, monthEnd) = remember { Dates.monthRange(0) }
     val today = remember { Dates.startOfDay() }
     val weekStart = remember { Dates.startOfWeek() }
-    val month = expenses.filter { it.timestamp in monthStart until monthEnd }
+    val spends = expenses.filter { !it.isIncome }
+    val month = spends.filter { it.timestamp in monthStart until monthEnd }
     val monthTotal = month.sumOf { it.amount }
-    val todayTotal = expenses.filter { it.timestamp >= today }.sumOf { it.amount }
-    val weekTotal = expenses.filter { it.timestamp >= weekStart }.sumOf { it.amount }
+    val monthIncome = expenses.filter { it.isIncome && it.timestamp in monthStart until monthEnd }.sumOf { it.amount }
+    val todayTotal = spends.filter { it.timestamp >= today }.sumOf { it.amount }
+    val weekTotal = spends.filter { it.timestamp >= weekStart }.sumOf { it.amount }
     val pending = expenses.filter { it.pending }
 
     val list = if (query.isBlank()) expenses.filter { !it.pending } else expenses.filter {
         val q = query.trim().lowercase()
         it.merchant.lowercase().contains(q) || it.note.lowercase().contains(q) ||
-            it.categoryEnum.label.lowercase().contains(q) || it.sourceLabel.lowercase().contains(q)
+            it.categoryInfo.label.lowercase().contains(q) || it.sourceLabel.lowercase().contains(q)
     }
     val grouped = list.take(300).groupBy { Dates.startOfDay(it.timestamp) }
 
@@ -112,7 +116,7 @@ fun HomeScreen(
         }
 
         if (!searching) item {
-            HeroCard(monthTotal, todayTotal, weekTotal, budget)
+            HeroCard(monthTotal, todayTotal, weekTotal, budget, monthIncome)
         }
 
         if (!searching && pending.isNotEmpty()) item {
@@ -132,7 +136,15 @@ fun HomeScreen(
             item(key = "h$day") {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 20.dp, bottom = 6.dp)) {
                     Text(Dates.dayHeader(day), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    Text(Money.format(items.sumOf { it.amount }), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val dayIn = items.filter { it.isIncome }.sumOf { it.amount }
+                    val dayOut = items.filter { !it.isIncome }.sumOf { it.amount }
+                    if (dayIn > 0) {
+                        Text("+" + Money.format(dayIn), style = MaterialTheme.typography.labelLarge, color = IncomeGreen)
+                        if (dayOut > 0) Text("  ·  ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (dayOut > 0 || dayIn == 0.0) {
+                        Text(Money.format(dayOut), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             items(items, key = { it.id }) { e ->
@@ -143,7 +155,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HeroCard(month: Double, today: Double, week: Double, budget: Double) {
+private fun HeroCard(month: Double, today: Double, week: Double, budget: Double, income: Double) {
     val onHero = MaterialTheme.colorScheme.onPrimary
     Box(
         Modifier
@@ -162,6 +174,14 @@ private fun HeroCard(month: Double, today: Double, week: Double, budget: Double)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroPill("Today", Money.format(today), onHero, Modifier.weight(1f))
                 HeroPill("This week", Money.format(week), onHero, Modifier.weight(1f))
+            }
+            if (income > 0) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HeroPill("Received", "+" + Money.format(income), onHero, Modifier.weight(1f))
+                    val net = income - month
+                    HeroPill(if (net >= 0) "Saved" else "Overspent", Money.format(abs(net)), onHero, Modifier.weight(1f))
+                }
             }
             if (budget > 0) {
                 Spacer(Modifier.height(16.dp))
@@ -205,9 +225,9 @@ private fun PendingCard(e: Expense, onClick: () -> Unit) {
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CategoryBadge(e.categoryEnum, 36.dp)
+                CategoryBadge(e.categoryInfo, 36.dp)
                 Spacer(Modifier.width(10.dp))
-                Text(Money.format(e.amount), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text((if (e.isIncome) "+" else "") + Money.format(e.amount), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
             Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -226,7 +246,7 @@ private fun EmptyState(searching: Boolean) {
         Spacer(Modifier.height(12.dp))
         Text(if (searching) "Nothing matches" else "No expenses yet", style = MaterialTheme.typography.titleMedium)
         Text(
-            if (searching) "Try another word" else "Spends from bank SMS will pop up here.\nOr tap + to add one yourself.",
+            if (searching) "Try another word" else "Spends and money received from bank SMS will pop up here.\nOr tap + to add one yourself.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )

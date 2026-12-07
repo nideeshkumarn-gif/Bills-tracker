@@ -94,9 +94,58 @@ class SmsParserTest {
         assertEquals("UPI payment", p.merchant)
     }
 
-    @Test fun ignoresCredits() {
+    @Test fun spendParserIgnoresCredits() {
         assertNull(SmsParser.parse("VM-HDFCBK", "Rs.5000.00 credited to A/c XX1234 on 05-12-26 by VPA friend@okaxis (UPI Ref No 634500001111)."))
-        assertNull(SmsParser.parse("VM-ICICIB", "Payment of Rs 15,000 received towards your ICICI Bank Credit Card XX9876. Thank you."))
+        assertNull(SmsParser.parseAny("VM-ICICIB", "Payment of Rs 15,000 received towards your ICICI Bank Credit Card XX9876. Thank you."))
+    }
+
+    private fun income(sender: String, body: String): ParsedSpend {
+        val p = assertNotNull("Expected income for: $body", SmsParser.parseAny(sender, body)).let { SmsParser.parseAny(sender, body)!! }
+        assertEquals(true, p.isCredit)
+        return p
+    }
+
+    @Test fun upiCreditFromVpa() {
+        val p = income("VM-HDFCBK", "Rs.5000.00 credited to A/c XX1234 on 05-12-26 by VPA friend@okaxis (UPI Ref No 634500001111).")
+        assertEquals(5000.0, p.amount, 0.001)
+        assertEquals("Friend", p.merchant)
+        assertEquals("HDFC Bank", p.bank)
+        assertEquals(Category.RECEIVED, p.suggestedCategory)
+    }
+
+    @Test fun sbiCreditFromPerson() {
+        val p = income("AD-SBIINB", "Dear SBI User, your A/c X1234-credited by Rs.500 on 05Dec26 transfer from JOHN DOE Ref No 634511112222 -SBI")
+        assertEquals(500.0, p.amount, 0.001)
+        assertEquals("John DOE", p.merchant)
+    }
+
+    @Test fun neftCreditShowsPayer() {
+        val p = income("VM-HDFCBK", "Update! INR 50,000.00 deposited in HDFC Bank A/c XX1234 on 01-DEC-26 for NEFT Cr-CITI0000001-ACME TECHNOLOGIES PVT LTD-NIDHEESH-CITIN26123456.Avl bal INR 1,00,000.00.")
+        assertEquals(50000.0, p.amount, 0.001)
+        assertEquals("Acme Technologies Pvt Ltd", p.merchant)
+    }
+
+    @Test fun salaryCredit() {
+        val p = income("JD-AXISBK", "INR 25,000.00 credited to A/c no. XX5678 on 01-12-26 at 10:15:22 IST. Info- SALARY DEC 2026. Avl Bal- INR 40,000.00 - Axis Bank")
+        assertEquals(25000.0, p.amount, 0.001)
+        assertEquals(Category.SALARY, p.suggestedCategory)
+    }
+
+    @Test fun refundIsIncome() {
+        val p = income("VM-HDFCBK", "Refund of Rs 499.00 for your purchase at AMAZON has been credited to your HDFC Bank Credit Card XX9999")
+        assertEquals(499.0, p.amount, 0.001)
+        assertEquals("Amazon", p.merchant)
+        assertEquals(Category.REFUNDS, p.suggestedCategory)
+    }
+
+    @Test fun debitAndCreditToOtherIsSpend() {
+        val p = SmsParser.parseAny("VM-HDFCBK", "Rs.500 debited from A/c XX1234 and credited to VPA shop@ybl (UPI Ref 123)")!!
+        assertEquals(false, p.isCredit)
+    }
+
+    @Test fun ignoresCreditPromosAndFutureCredits() {
+        assertNull(SmsParser.parseAny("AD-LOANAP", "Get Rs 5,00,000 credited to your bank account instantly! Apply now"))
+        assertNull(SmsParser.parseAny("VM-HDFCBK", "Rs 1000 will be credited to your A/c XX1234 by 10-12-26"))
     }
 
     @Test fun ignoresOtpsAndReminders() {

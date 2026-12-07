@@ -29,7 +29,7 @@ class SmsReceiver : BroadcastReceiver() {
                 for ((sender, parts) in bySender) {
                     val body = parts.joinToString("") { it.displayMessageBody ?: it.messageBody ?: "" }
                     val time = parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
-                    val spend = SmsParser.parse(sender, body) ?: continue
+                    val spend = SmsParser.parseAny(sender, body) ?: continue
                     val id = repo.addFromSms(sender, body, time, spend, pending = true)
                     if (id > 0) repo.get(id)?.let { SpendNotifier.show(context, it) }
                 }
