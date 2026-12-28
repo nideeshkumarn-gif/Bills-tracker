@@ -17,6 +17,7 @@ class PinManager private constructor(context: Context) {
     private val _locked = MutableStateFlow(hasPin())
     val locked: StateFlow<Boolean> = _locked.asStateFlow()
     private var backgroundedAt: Long = -1
+    private var picking = false
 
     fun hasPin(): Boolean = prefs.contains("hash")
 
@@ -41,10 +42,19 @@ class PinManager private constructor(context: Context) {
 
     fun onAppBackground() { backgroundedAt = SystemClock.elapsedRealtime() }
 
+    /**
+     * The app opened a picker itself. Locking at the usual delay would throw away the screen waiting for the
+     * result, so allow a few minutes for this one trip.
+     */
+    fun onPickerOpened() { picking = true }
+    fun onPickerClosed() { picking = false }
+
     fun onAppForeground(delaySeconds: Int) {
+        val delay = if (picking) maxOf(delaySeconds, PICKER_SECONDS) else delaySeconds
+        picking = false
         if (!hasPin()) return
         if (backgroundedAt < 0) return
-        if (SystemClock.elapsedRealtime() - backgroundedAt >= delaySeconds * 1000L) _locked.value = true
+        if (SystemClock.elapsedRealtime() - backgroundedAt >= delay * 1000L) _locked.value = true
         backgroundedAt = -1
     }
 
@@ -53,6 +63,8 @@ class PinManager private constructor(context: Context) {
             .generateSecret(PBEKeySpec(pin.toCharArray(), salt, 20_000, 256)).encoded
 
     companion object {
+        private const val PICKER_SECONDS = 180
+
         @Volatile private var instance: PinManager? = null
         fun get(context: Context): PinManager = instance ?: synchronized(this) {
             instance ?: PinManager(context.applicationContext).also { instance = it }

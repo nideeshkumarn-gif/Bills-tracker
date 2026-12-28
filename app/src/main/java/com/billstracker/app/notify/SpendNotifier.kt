@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.billstracker.app.R
 import com.billstracker.app.data.Expense
 import com.billstracker.app.ui.QuickEntryActivity
+import com.billstracker.app.util.IconImage
 import com.billstracker.app.util.Money
 
 object SpendNotifier {
@@ -58,11 +59,15 @@ object SpendNotifier {
         val cat = e.categoryInfo
         val title = if (e.isIncome) "${Money.format(e.amount)} received · ${e.sourceLabel}"
         else "${Money.format(e.amount)} spent · ${e.sourceLabel}"
-        val text = if (e.isIncome) "From ${e.title} → ${cat.emoji} ${cat.label}. Tap to change or add a note."
-        else "${e.title} → ${cat.emoji} ${cat.label}. Tap to change or add a note."
+        // Text can't hold a picture icon, so that goes beside it instead.
+        val icon = cat.image?.let { IconImage.decode(it) }
+        val filedAs = if (icon != null) cat.label else "${cat.emoji} ${cat.label}"
+        val text = if (e.isIncome) "From ${e.title} → $filedAs. Tap to change or add a note."
+        else "${e.title} → $filedAs. Tap to change or add a note."
 
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_rupee)
+            .setLargeIcon(icon)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

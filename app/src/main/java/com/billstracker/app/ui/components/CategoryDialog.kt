@@ -1,5 +1,10 @@
 package com.billstracker.app.ui.components
 
+import android.graphics.Bitmap
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,18 +12,20 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,23 +33,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.billstracker.app.data.CustomCategory
+import com.billstracker.app.model.CategoryInfo
+import com.billstracker.app.model.IconLibrary
+import com.billstracker.app.security.PinManager
+import com.billstracker.app.util.IconImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val swatches = listOf(
     0xFFEF5350, 0xFFFF7043, 0xFFFFA726, 0xFFFBC02D, 0xFF9CCC65, 0xFF26A69A,
     0xFF29B6F6, 0xFF5C6BC0, 0xFFAB47BC, 0xFFEC407A, 0xFF8D6E63, 0xFF78909C,
 )
-private val expenseEmojis = listOf("🏷️", "☕", "🍺", "🐶", "👶", "🧹", "🔧", "📱", "💻", "🎮", "⚽", "🎨", "🚗", "🏍️", "🧾", "🙏")
-private val incomeEmojis = listOf("🏷️", "💼", "🧑‍💻", "🏢", "🏘️", "📈", "🎁", "🤝", "🪙", "💸")
 
 /**
  * Create or edit a custom category. [lockType] hides the expense / income switch
@@ -58,16 +72,31 @@ fun CategoryDialog(
     onDelete: (() -> Unit)? = null,
 ) {
     var name by rememberSaveable { mutableStateOf(initial?.name ?: "") }
-    var emoji by rememberSaveable { mutableStateOf(initial?.emoji ?: "🏷️") }
+    var emoji by rememberSaveable { mutableStateOf(initial?.emoji ?: IconLibrary.DEFAULT) }
+    var image by rememberSaveable { mutableStateOf(initial?.image) }
     var color by rememberSaveable { mutableLongStateOf(initial?.colorHex ?: swatches[(System.currentTimeMillis() % swatches.size).toInt()]) }
     var isIncome by rememberSaveable { mutableStateOf(initial?.income ?: income) }
     val canSave = name.isNotBlank()
+
+    var choosingIcon by rememberSaveable { mutableStateOf(false) }
+    var cropping by remember { mutableStateOf<Bitmap?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        PinManager.get(context).onPickerClosed()
+        if (uri != null) scope.launch {
+            val picked = withContext(Dispatchers.IO) { IconImage.load(context, uri) }
+            if (picked != null) cropping = picked
+            else Toast.makeText(context, "Couldn't open that image", Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun pickEmoji(e: String) { emoji = e; image = null }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "New category" else "Edit category") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!lockType && initial == null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = !isIncome, onClick = { isIncome = false }, label = { Text("Expense") })
@@ -76,15 +105,10 @@ fun CategoryDialog(
                     Spacer(Modifier.height(8.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = emoji,
-                        onValueChange = { v -> if (v.length <= 8) emoji = v },
-                        label = { Text("Icon") },
-                        singleLine = true,
-                        modifier = Modifier.width(84.dp),
-                        textStyle = MaterialTheme.typography.titleLarge,
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Choose icon") { choosingIcon = true }) {
+                        CategoryBadge(CategoryInfo("", name, emoji, color, isIncome, image = image), 56.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
                     OutlinedTextField(
                         value = name,
                         onValueChange = { v -> if (v.length <= 30) name = v },
@@ -95,15 +119,21 @@ fun CategoryDialog(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (if (isIncome) incomeEmojis else expenseEmojis).forEach { e ->
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape)
-                                .background(if (e == emoji) Color(color).copy(alpha = 0.25f) else Color.Transparent)
-                                .clickable { emoji = e },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(e, fontSize = 20.sp) }
+                Text("Icon", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    IconLibrary.suggestions(isIncome).forEach { e ->
+                        EmojiChoice(e, image == null && e == emoji, Color(color)) { pickEmoji(e) }
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { choosingIcon = true }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("More icons") }
+                    OutlinedButton(
+                        onClick = {
+                            PinManager.get(context).onPickerOpened()
+                            pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                    ) { Text("From image") }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text("Color", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -132,13 +162,35 @@ fun CategoryDialog(
                 onSave(
                     (initial ?: CustomCategory(name = "", emoji = "", colorHex = 0)).copy(
                         name = name.trim(),
-                        emoji = emoji.trim().ifBlank { "🏷️" },
+                        emoji = emoji.trim().ifBlank { IconLibrary.DEFAULT },
                         colorHex = color,
                         income = isIncome,
+                        image = image,
                     )
                 )
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+
+    if (choosingIcon) {
+        IconPickerDialog(
+            selected = emoji.takeIf { image == null },
+            tint = Color(color),
+            onPick = { pickEmoji(it); choosingIcon = false },
+            onDismiss = { choosingIcon = false },
+        )
+    }
+
+    cropping?.let { source ->
+        CropIconDialog(
+            source = source,
+            tint = Color(color),
+            onDone = { frame ->
+                cropping = null
+                scope.launch { image = withContext(Dispatchers.Default) { IconImage.encode(source, frame) } }
+            },
+            onDismiss = { cropping = null },
+        )
+    }
 }

@@ -12,7 +12,9 @@ data class CustomCategory(
     val emoji: String,
     val colorHex: Long,
     val income: Boolean = false,
+    /** Icon made from a picture (see IconImage), or null to show [emoji]. */
+    val image: String? = null,
 ) {
     val key: String get() = CategoryInfo.customKey(id)
-    fun toInfo() = CategoryInfo(key, name, emoji, colorHex, income, customId = id)
+    fun toInfo() = CategoryInfo(key, name, emoji, colorHex, income, customId = id, image = image)
 }

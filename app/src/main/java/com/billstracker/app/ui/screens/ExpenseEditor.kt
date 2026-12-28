@@ -1,6 +1,7 @@
 package com.billstracker.app.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -83,6 +85,7 @@ import com.billstracker.app.ui.components.CategoryDialog
 import com.billstracker.app.model.SourceType
 import com.billstracker.app.sms.CategoryGuesser
 import com.billstracker.app.ui.components.color
+import com.billstracker.app.ui.components.rememberIcon
 import com.billstracker.app.ui.theme.AmountStyle
 import com.billstracker.app.util.Dates
 import kotlinx.coroutines.launch
@@ -418,7 +421,9 @@ private fun CategoryTile(c: CategoryInfo, selected: Boolean, modifier: Modifier 
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(c.emoji, fontSize = 22.sp)
+        val image = rememberIcon(c.image)
+        if (image != null) Image(image, null, Modifier.size(29.dp).clip(MaterialTheme.shapes.small))
+        else Text(c.emoji, fontSize = 22.sp)
         Spacer(Modifier.height(2.dp))
         Text(
             if (c.isCustom) c.label else c.label.substringBefore(" &").substringBefore(" "),
