@@ -32,6 +32,11 @@ data class Expense(
     val categoryInfo: CategoryInfo get() = Categories.of(category, isIncome)
     val sourceEnum: SourceType get() = SourceType.of(sourceType)
     val title: String get() = merchant.ifBlank { categoryInfo.label }
+    /**
+     * False for money moved between the user's own accounts, which is neither spent nor received. Every total, chart
+     * and budget must skip these. One that is only suggested still counts until the user confirms it.
+     */
+    val countsInTotals: Boolean get() = pending || !Category.isOwnTransfer(category)
     /** Positive for income, negative for a spend. */
     val signedAmount: Double get() = if (isIncome) amount else -amount
     val sourceLabel: String get() = sourceName.ifBlank { sourceEnum.label }

@@ -65,4 +65,8 @@ interface ExpenseDao {
 
     @Query("SELECT * FROM expenses WHERE ignored = 0 ORDER BY timestamp DESC")
     suspend fun allOnce(): List<Expense>
+
+    /** SMS entries for the same amount going the other way, which may be the other side of a transfer. */
+    @Query("SELECT * FROM expenses WHERE smsBody IS NOT NULL AND ignored = 0 AND isIncome = :income AND ABS(amount - :amount) < 0.005 AND timestamp BETWEEN :from AND :to")
+    suspend fun withAmount(amount: Double, income: Boolean, from: Long, to: Long): List<Expense>
 }

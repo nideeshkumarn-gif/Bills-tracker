@@ -69,10 +69,11 @@ fun HomeScreen(
     val (monthStart, monthEnd) = remember { Dates.monthRange(0) }
     val today = remember { Dates.startOfDay() }
     val weekStart = remember { Dates.startOfWeek() }
-    val spends = expenses.filter { !it.isIncome }
+    val counted = expenses.filter { it.countsInTotals }
+    val spends = counted.filter { !it.isIncome }
     val month = spends.filter { it.timestamp in monthStart until monthEnd }
     val monthTotal = month.sumOf { it.amount }
-    val monthIncome = expenses.filter { it.isIncome && it.timestamp in monthStart until monthEnd }.sumOf { it.amount }
+    val monthIncome = counted.filter { it.isIncome && it.timestamp in monthStart until monthEnd }.sumOf { it.amount }
     val todayTotal = spends.filter { it.timestamp >= today }.sumOf { it.amount }
     val weekTotal = spends.filter { it.timestamp >= weekStart }.sumOf { it.amount }
     val pending = expenses.filter { it.pending }
@@ -136,8 +137,8 @@ fun HomeScreen(
             item(key = "h$day") {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 20.dp, bottom = 6.dp)) {
                     Text(Dates.dayHeader(day), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    val dayIn = items.filter { it.isIncome }.sumOf { it.amount }
-                    val dayOut = items.filter { !it.isIncome }.sumOf { it.amount }
+                    val dayIn = items.filter { it.isIncome && it.countsInTotals }.sumOf { it.amount }
+                    val dayOut = items.filter { !it.isIncome && it.countsInTotals }.sumOf { it.amount }
                     if (dayIn > 0) {
                         Text("+" + Money.format(dayIn), style = MaterialTheme.typography.labelLarge, color = IncomeGreen)
                         if (dayOut > 0) Text("  ·  ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
