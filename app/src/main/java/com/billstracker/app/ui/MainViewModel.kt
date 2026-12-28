@@ -23,10 +23,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val expenses: StateFlow<List<Expense>?> =
         repo.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun save(e: Expense) = viewModelScope.launch {
+    /** Saves [e] and files [similar] under the same category. [onFiled] gets the similar ones that changed, if any. */
+    fun save(e: Expense, similar: List<Expense> = emptyList(), onFiled: (List<Expense>) -> Unit = {}) = viewModelScope.launch {
         repo.save(e)
         if (e.id != 0L) SpendNotifier.cancel(getApplication(), e.id)
+        val filed = repo.fileSimilar(similar, e.category)
+        filed.forEach { SpendNotifier.cancel(getApplication(), it.id) }
+        if (filed.isNotEmpty()) onFiled(filed)
     }
+
+    fun undoSimilar(filed: List<Expense>, category: String) = viewModelScope.launch { repo.undoSimilar(filed, category) }
 
     val customCategories: StateFlow<List<CustomCategory>> =
         repo.customCategories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

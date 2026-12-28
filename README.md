@@ -10,6 +10,8 @@ and lets you file them with one tap.
 - **No-effort entry.** The notification has *Add note* (type right in the notification),
   *Save as <suggested category>* and *Not a spend*. Tapping it opens a bottom sheet over
   whatever app you're in. Categories are guessed from the shop name and learned from your past choices.
+- **Similar spends together.** Categorise one spend and the others waiting for review from the same shop,
+  app or person get the same category. You can switch this off per spend, or undo it.
 - **Manual entry** with the + button, or long-press the app icon → *Add expense*.
 - **Insights:** donut chart by category, tap a category to see its spends, day-by-day bars,
   totals per account/card, change vs last month, monthly budget.

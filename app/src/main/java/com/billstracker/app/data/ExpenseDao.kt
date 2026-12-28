@@ -8,6 +8,9 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** The parts of an already categorised entry needed to recognise similar ones. */
+data class FiledSpend(val merchant: String, val smsBody: String?, val category: String)
+
 @Dao
 interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE ignored = 0 ORDER BY timestamp DESC")
@@ -28,8 +31,19 @@ interface ExpenseDao {
     @Delete
     suspend fun delete(expense: Expense)
 
-    @Query("SELECT category FROM expenses WHERE merchant = :merchant AND merchant != '' AND isIncome = :income AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1")
-    suspend fun lastCategoryFor(merchant: String, income: Boolean): String?
+    @Query("SELECT merchant, smsBody, category FROM expenses WHERE isIncome = :income AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1000")
+    suspend fun recentlyFiled(income: Boolean): List<FiledSpend>
+
+    @Query("SELECT * FROM expenses WHERE pending = 1 AND ignored = 0 AND isIncome = :income ORDER BY timestamp DESC")
+    suspend fun pendingOnce(income: Boolean): List<Expense>
+
+    /** Files a spend that is still waiting for review. Returns 0 if it was reviewed or removed meanwhile. */
+    @Query("UPDATE expenses SET category = :category, pending = 0 WHERE id = :id AND pending = 1 AND ignored = 0")
+    suspend fun fileIfPending(id: Long, category: String): Int
+
+    /** Reverses [fileIfPending], unless the entry has been changed since. */
+    @Query("UPDATE expenses SET category = :previous, pending = 1 WHERE id = :id AND category = :applied AND pending = 0 AND ignored = 0")
+    suspend fun unfile(id: Long, applied: String, previous: String)
 
     @Query("UPDATE expenses SET category = :to WHERE category = :from")
     suspend fun moveCategory(from: String, to: String)

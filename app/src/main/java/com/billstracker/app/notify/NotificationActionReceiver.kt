@@ -24,7 +24,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             try {
                 val repo = ExpenseRepository.get(context)
                 val msg = when (intent.action) {
-                    ACTION_NOTE, ACTION_CONFIRM -> { repo.confirm(id, note); "Saved" }
+                    ACTION_NOTE, ACTION_CONFIRM -> {
+                        val similar = repo.confirm(id, note)
+                        similar.forEach { SpendNotifier.cancel(context, it.id) }
+                        if (similar.isEmpty()) "Saved" else "Saved, plus ${similar.size} similar"
+                    }
                     ACTION_IGNORE -> { repo.ignore(id); "Removed" }
                     else -> null
                 }

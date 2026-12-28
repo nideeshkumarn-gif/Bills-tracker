@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -64,6 +66,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -88,12 +91,13 @@ import java.util.Calendar
 /**
  * Bottom sheet for adding, reviewing (from an SMS) or editing an expense.
  * Everything is one screen: amount, category tap, optional note, save.
+ * [onSave] also gets the similar entries, still to review, that should take the same category.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpenseEditorSheet(
     initial: Expense?,
-    onSave: (Expense) -> Unit,
+    onSave: (Expense, similar: List<Expense>) -> Unit,
     onDismiss: () -> Unit,
     onIgnore: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
@@ -110,7 +114,7 @@ fun ExpenseEditorSheet(
     ) {
         ExpenseEditor(
             initial = initial,
-            onSave = { e -> closeThen { onSave(e) } },
+            onSave = { e, similar -> closeThen { onSave(e, similar) } },
             onIgnore = onIgnore?.let { f -> { closeThen(f) } },
             onDelete = onDelete?.let { f -> { closeThen(f) } },
         )
@@ -121,7 +125,7 @@ fun ExpenseEditorSheet(
 @Composable
 fun ExpenseEditor(
     initial: Expense?,
-    onSave: (Expense) -> Unit,
+    onSave: (Expense, similar: List<Expense>) -> Unit,
     onIgnore: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
@@ -158,6 +162,16 @@ fun ExpenseEditor(
     val parsedAmount = amount.replace(",", "").toDoubleOrNull()
     val canSave = parsedAmount != null && parsedAmount > 0
 
+    // Other entries to review from the same payee. Matched on what the SMS said, not on edits made here.
+    var similar by remember { mutableStateOf(emptyList<Expense>()) }
+    LaunchedEffect(initial?.id) {
+        if (initial != null && !isNew) similar = ExpenseRepository.get(context).similarPending(initial)
+    }
+    // Null until the user touches the switch: on, except for Others, which just means "not categorised yet".
+    var similarChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val applySimilar = similarChoice ?: !ExpenseRepository.isFallback(category)
+    val offerSimilar = similar.isNotEmpty() && isIncome == initial?.isIncome && (reviewing || category != initial.category)
+
     fun save() {
         if (!canSave) return
         val base = initial ?: Expense(amount = 0.0)
@@ -171,7 +185,8 @@ fun ExpenseEditor(
                 note = note.trim(),
                 timestamp = time,
                 pending = false,
-            )
+            ),
+            if (offerSimilar && applySimilar) similar else emptyList(),
         )
     }
 
@@ -285,6 +300,11 @@ fun ExpenseEditor(
             NewCategoryTile(Modifier.weight(1f)) { addingCategory = true }
             // Keep the last row's tiles the same width as the others.
             repeat((4 - (picker.size + 1) % 4) % 4) { Spacer(Modifier.weight(1f)) }
+        }
+
+        if (offerSimilar) {
+            Spacer(Modifier.height(12.dp))
+            SimilarRow(similar, Categories.of(category, isIncome).label, applySimilar) { similarChoice = it }
         }
 
         // Source
@@ -407,6 +427,36 @@ private fun CategoryTile(c: CategoryInfo, selected: Boolean, modifier: Modifier 
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun SimilarRow(similar: List<Expense>, category: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val names = similar.map { it.title }.distinct()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                "Also file ${similar.size} similar under $category",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                names.take(3).joinToString(", ") + if (names.size > 3) " and ${names.size - 3} more" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

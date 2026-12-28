@@ -43,11 +43,14 @@ class QuickEntryActivity : ComponentActivity() {
                     val e = expense
                     ExpenseEditorSheet(
                         initial = e,
-                        onSave = { saved ->
+                        onSave = { saved, similar ->
                             lifecycleScope.launch {
                                 repo.save(saved)
                                 if (saved.id != 0L) SpendNotifier.cancel(this@QuickEntryActivity, saved.id)
-                                Toast.makeText(this@QuickEntryActivity, "Saved", Toast.LENGTH_SHORT).show()
+                                val filed = repo.fileSimilar(similar, saved.category)
+                                filed.forEach { SpendNotifier.cancel(this@QuickEntryActivity, it.id) }
+                                val msg = if (filed.isEmpty()) "Saved" else "Saved, plus ${filed.size} similar"
+                                Toast.makeText(this@QuickEntryActivity, msg, Toast.LENGTH_SHORT).show()
                                 finish()
                             }
                         },
