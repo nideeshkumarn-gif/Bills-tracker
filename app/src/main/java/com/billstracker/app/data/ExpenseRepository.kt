@@ -1,9 +1,13 @@
 package com.billstracker.app.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.billstracker.app.model.Category
+import com.billstracker.app.model.CategoryInfo
+import com.billstracker.app.model.SourceType
 import com.billstracker.app.sms.ParsedSpend
 import com.billstracker.app.sms.SimilarSpends
+import com.billstracker.app.util.CsvExport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,7 +16,8 @@ import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
 class ExpenseRepository private constructor(context: Context) {
-    private val dao = AppDatabase.get(context).expenses()
+    private val db = AppDatabase.get(context)
+    private val dao = db.expenses()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val all = dao.observeAll()
@@ -94,6 +99,7 @@ class ExpenseRepository private constructor(context: Context) {
      * [pending] = true means the user should review it (live alerts always ask).
      */
     suspend fun addFromSms(sender: String, body: String, time: Long, spend: ParsedSpend, pending: Boolean?): Long {
+        if (pending == null && attachToExisting(body, time, spend)) return -1
         refreshCategories()
         val category = suggestCategory(spend, body)
         val e = Expense(
@@ -112,10 +118,80 @@ class ExpenseRepository private constructor(context: Context) {
         return dao.insert(e)
     }
 
+    /** When importing old SMS after a restore, connect the SMS to its restored entry instead of adding it twice. */
+    private suspend fun attachToExisting(body: String, time: Long, spend: ParsedSpend): Boolean {
+        val hash = hash(body.trim())
+        if (dao.countBySms(hash) > 0) return true
+        val minute = time - time % MINUTE
+        val e = dao.findWithoutSms(spend.amount, spend.isCredit, minute, minute + MINUTE - 1) ?: return false
+        dao.update(e.copy(
+            sourceType = spend.sourceType.name, sourceName = spend.sourceName, timestamp = time,
+            fromSms = true, smsHash = hash, smsBody = body,
+        ))
+        return true
+    }
+
+    // ---- Restore ----
+
+    /**
+     * Adds everything in an exported file. An entry already here (same amount in the same minute, for example from an
+     * SMS import) is updated from the file instead of being added again. Returns how many entries were added or updated.
+     */
+    suspend fun restore(rows: List<CsvExport.Row>): Int {
+        val changed = db.withTransaction {
+            val existing = dao.allOnce().groupBy { matchKey(it.timestamp, it.isIncome, it.amount) }
+                .mapValues { it.value.toMutableList() }
+            var custom = dao.customCategoriesOnce()
+            var count = 0
+            for (r in rows) {
+                val builtIn = Category.builtIn(r.income).firstOrNull { it.label == r.category }
+                val category = builtIn?.name ?: run {
+                    val own = custom.firstOrNull { it.income == r.income && it.name.equals(r.category, ignoreCase = true) }
+                    if (own != null) own.key
+                    else if (r.category.isBlank()) Category.fallback(r.income).name
+                    else {
+                        // The export has only the name; the emoji and colour can be changed in Settings.
+                        val c = CustomCategory(name = r.category, emoji = "🏷️", colorHex = 0xFF78909C, income = r.income)
+                        val id = dao.insertCategory(c)
+                        custom = custom + c.copy(id = id)
+                        CategoryInfo.customKey(id)
+                    }
+                }
+                val unfiled = isFallback(category)
+                val match = existing[matchKey(r.timestamp, r.income, r.amount)]?.removeFirstOrNull()
+                if (match != null) {
+                    if (unfiled && r.note.isBlank()) continue
+                    dao.update(match.copy(
+                        category = if (unfiled) match.category else category,
+                        pending = match.pending && unfiled,
+                        merchant = r.merchant, note = r.note,
+                    ))
+                } else {
+                    val source = SourceType.entries.firstOrNull { it.label == r.account }
+                    dao.insert(Expense(
+                        amount = r.amount, merchant = r.merchant, category = category,
+                        sourceType = (source ?: SourceType.BANK_ACCOUNT).name,
+                        sourceName = if (source == null) r.account else "",
+                        note = r.note, timestamp = r.timestamp, pending = unfiled, isIncome = r.income,
+                    ))
+                }
+                count++
+            }
+            count
+        }
+        refreshCategories()
+        return changed
+    }
+
+    private fun matchKey(time: Long, income: Boolean, amount: Double) =
+        Triple(time / MINUTE, income, Math.round(amount * 100))
+
     private fun hash(s: String): String =
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     companion object {
+        private const val MINUTE = 60_000L
+
         /** Others / Other income: means "not categorised", so it is never spread to similar spends by default. */
         fun isFallback(category: String) =
             category == Category.fallback(false).name || category == Category.fallback(true).name

@@ -40,6 +40,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Without a fixed key every CI machine makes its own, and Android refuses to update the installed app.
+            val fixed = signingConfigs.getByName("release")
+            if (fixed.storeFile != null) signingConfig = fixed
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

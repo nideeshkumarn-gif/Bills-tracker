@@ -175,6 +175,10 @@ class MainActivity : FragmentActivity() {
             if (uri != null) vm.exportCsv(uri) { ok -> toast(if (ok) "Exported" else "Export failed") }
         }
 
+        val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) vm.restoreCsv(uri) { toast(it) }
+        }
+
         // Opened from a notification with an expense id: jump straight into it.
         LaunchedEffect(expenses) {
             val id = intent.getLongExtra(QuickEntryActivity.EXTRA_ID, -1)
@@ -234,6 +238,7 @@ class MainActivity : FragmentActivity() {
                                 else vm.importInbox { n -> toast(if (n == 0) "Nothing new found" else "Added $n entries") }
                             },
                             onExport = { exportLauncher.launch("bills-tracker-export.csv") },
+                            onRestore = { restoreLauncher.launch(arrayOf("*/*")) },
                             customCategories = customCategories,
                             onSaveCategory = { vm.saveCategory(it) },
                             onDeleteCategory = { vm.deleteCategory(it) },

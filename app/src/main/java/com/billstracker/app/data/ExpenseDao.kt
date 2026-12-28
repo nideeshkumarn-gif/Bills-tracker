@@ -54,6 +54,13 @@ interface ExpenseDao {
     @Query("SELECT * FROM custom_categories ORDER BY name COLLATE NOCASE")
     suspend fun customCategoriesOnce(): List<CustomCategory>
 
+    @Query("SELECT COUNT(*) FROM expenses WHERE smsHash = :hash")
+    suspend fun countBySms(hash: String): Int
+
+    /** An entry with no SMS attached (restored or typed in) for the same amount in the same minute. */
+    @Query("SELECT * FROM expenses WHERE smsHash IS NULL AND ignored = 0 AND isIncome = :income AND ABS(amount - :amount) < 0.005 AND timestamp BETWEEN :from AND :to LIMIT 1")
+    suspend fun findWithoutSms(amount: Double, income: Boolean, from: Long, to: Long): Expense?
+
     @Insert
     suspend fun insertCategory(c: CustomCategory): Long
 

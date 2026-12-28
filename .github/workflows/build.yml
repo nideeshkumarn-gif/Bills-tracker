@@ -15,6 +15,22 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
+      # One fixed key for every build, so a new APK installs over the old one. Kept in the repo secret SIGNING_KEYSTORE.
+      - name: Set up the signing key
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE" ]; then
+            echo "::warning::SIGNING_KEYSTORE is not set. This APK can't update an installed app."
+            exit 0
+          fi
+          printf '%s' "$SIGNING_KEYSTORE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+          {
+            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/signing.p12"
+            echo "SIGNING_STORE_PASSWORD=billstracker"
+            echo "SIGNING_KEY_ALIAS=billstracker"
+            echo "SIGNING_KEY_PASSWORD=billstracker"
+          } >> "$GITHUB_ENV"
       - run: ./gradlew testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:

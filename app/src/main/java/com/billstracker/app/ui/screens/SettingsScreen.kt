@@ -64,6 +64,7 @@ fun SettingsScreen(
     onChangePin: () -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    onRestore: () -> Unit,
     customCategories: List<CustomCategory> = emptyList(),
     onSaveCategory: (CustomCategory) -> Unit = {},
     onDeleteCategory: (CustomCategory) -> Unit = {},
@@ -174,6 +175,7 @@ fun SettingsScreen(
 
         Group("Your data") {
             LinkRow("Export to spreadsheet (CSV)", "Save all expenses and income as a file", onExport)
+            LinkRow("Restore from export", "Bring back spends from a file made by Export", onRestore)
         }
 
         Text(
