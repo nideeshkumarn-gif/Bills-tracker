@@ -46,7 +46,7 @@ jobs:
           SRC: ${{ github.head_ref || github.ref_name }}
           TOKEN: ${{ github.token }}
         run: |
-          mkdir -p /tmp/apk && cp app/build/outputs/apk/debug/app-debug.apk /tmp/apk/BillsTracker.apk && cp app/build/shots/*.png /tmp/apk/
+          mkdir -p /tmp/apk && cp app/build/outputs/apk/debug/app-debug.apk /tmp/apk/BillsTracker.apk
           cd /tmp/apk
           echo "Built from $SRC at ${GITHUB_SHA}" > README.md
           git init -q -b apk-builds

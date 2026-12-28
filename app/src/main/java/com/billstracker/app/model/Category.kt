@@ -62,7 +62,11 @@ data class CategoryInfo(
 
     /** For small tiles: "Food" for "Food & Dining". Names the user chose are kept whole. */
     val shortLabel: String
-        get() = if (Category.entries.any { it.name == key && it.label == label }) label.substringBefore(" &").substringBefore(" ") else label
+        get() = when {
+            Category.entries.none { it.name == key && it.label == label } -> label
+            Category.isOwnTransfer(key) -> "Own account"
+            else -> label.substringBefore(" &").substringBefore(" ")
+        }
 
     companion object {
         const val CUSTOM_PREFIX = "c:"

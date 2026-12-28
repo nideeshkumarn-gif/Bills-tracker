@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -12,6 +13,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MigrationTest {
+    @get:Rule val database = FreshDatabase()
+
     /** Updating the app must keep the spends and categories already on the phone. */
     @Test fun updateFromVersion2KeepsEverything() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()

@@ -9,6 +9,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.billstracker.app.data.Expense
 import com.billstracker.app.data.ExpenseRepository
+import com.billstracker.app.data.FreshDatabase
 import com.billstracker.app.settings.SettingsStore
 import com.billstracker.app.ui.DialogScreen
 import com.billstracker.app.ui.screens.ReminderTimeDialog
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,6 +29,8 @@ import java.time.LocalDateTime
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class EveningReminderTest {
+    @get:Rule val database = FreshDatabase()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val ninePm = 21 * 60
 

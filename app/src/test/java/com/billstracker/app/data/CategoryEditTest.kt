@@ -10,15 +10,17 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Has an Android version to itself, because the database is shared by all tests that run on the same one. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [32])
+@Config(sdk = [34])
 class CategoryEditTest {
+    @get:Rule val database = FreshDatabase()
+
     private val food = Category.FOOD.name
     private val others = Category.OTHERS.name
 
