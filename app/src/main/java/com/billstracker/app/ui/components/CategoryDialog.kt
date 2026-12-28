@@ -178,6 +178,10 @@ fun CategoryDialog(
             selected = emoji.takeIf { image == null },
             tint = Color(color),
             onPick = { pickEmoji(it); choosingIcon = false },
+            onPickDrawing = { drawing ->
+                choosingIcon = false
+                scope.launch { image = withContext(Dispatchers.Default) { IconImage.encodeDrawing(context, drawing) } }
+            },
             onDismiss = { choosingIcon = false },
         )
     }
