@@ -17,7 +17,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -207,7 +209,8 @@ class MainActivity : FragmentActivity() {
                 }
             },
             floatingActionButton = {
-                if (tab != 2) {
+                // Insights has its own Add button, because this one would cover the amounts there.
+                if (tab == 0) {
                     ExtendedFloatingActionButton(
                         onClick = { adding = true },
                         icon = { Icon(Icons.Filled.Add, null) },
@@ -218,15 +221,17 @@ class MainActivity : FragmentActivity() {
                 }
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize()) {
+            // Padding on the box, not inside the lists, keeps scrolled content out from under the status bar.
+            Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                val belowBar = PaddingValues(bottom = padding.calculateBottomPadding())
                 val list = expenses ?: emptyList()
                 AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tabs") { t ->
                     when (t) {
-                        0 -> HomeScreen(list, settings.monthlyBudget, padding) { editing = it }
-                        1 -> InsightsScreen(list, padding) { editing = it }
+                        0 -> HomeScreen(list, settings.monthlyBudget, belowBar) { editing = it }
+                        1 -> InsightsScreen(list, belowBar, onAdd = { adding = true }) { editing = it }
                         else -> SettingsScreen(
                             settings = settings,
-                            contentPadding = padding,
+                            contentPadding = belowBar,
                             smsGranted = smsOk,
                             notificationsGranted = notifOk,
                             biometricAvailable = biometricAvailable(),
