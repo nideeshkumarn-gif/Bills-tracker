@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.billstracker.app.data.Categories
 import com.billstracker.app.data.Expense
 import com.billstracker.app.data.ExpenseRepository
+import com.billstracker.app.data.ExpenseRepository.Companion.needsFiling
 import com.billstracker.app.model.Category
 import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.ui.components.CategoryDialog
@@ -94,7 +95,7 @@ import java.util.Calendar
 /**
  * Bottom sheet for adding, reviewing (from an SMS) or editing an expense.
  * Everything is one screen: amount, category tap, optional note, save.
- * [onSave] also gets the similar entries, still to review, that should take the same category.
+ * [onSave] also gets the similar entries that should take the same category.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -165,15 +166,18 @@ fun ExpenseEditor(
     val parsedAmount = amount.replace(",", "").toDoubleOrNull()
     val canSave = parsedAmount != null && parsedAmount > 0
 
-    // Other entries to review from the same payee. Matched on what the SMS said, not on edits made here.
-    var similar by remember { mutableStateOf(emptyList<Expense>()) }
+    // Other entries from the same payee. Matched on what the SMS said, not on edits made here.
+    var found by remember { mutableStateOf(ExpenseRepository.Similar()) }
     LaunchedEffect(initial?.id) {
-        if (initial != null && !isNew) similar = ExpenseRepository.get(context).similarPending(initial)
+        if (initial != null && !isNew) found = ExpenseRepository.get(context).similarTo(initial)
     }
     // Null until the user touches the switch: on, except for Others, which just means "not categorised yet".
     var similarChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val applySimilar = similarChoice ?: !ExpenseRepository.isFallback(category)
-    val offerSimilar = similar.isNotEmpty() && isIncome == initial?.isIncome && (reviewing || category != initial.category)
+    var applyMaybe by rememberSaveable { mutableStateOf(false) }
+    val sameType = isIncome == initial?.isIncome
+    val similar = if (sameType) found.sure.filter { it.needsFiling(category) } else emptyList()
+    val maybe = if (sameType) found.maybe.filter { it.needsFiling(category) } else emptyList()
 
     fun save() {
         if (!canSave) return
@@ -189,7 +193,7 @@ fun ExpenseEditor(
                 timestamp = time,
                 pending = false,
             ),
-            if (offerSimilar && applySimilar) similar else emptyList(),
+            (if (applySimilar) similar else emptyList()) + (if (applyMaybe) maybe else emptyList()),
         )
     }
 
@@ -231,6 +235,17 @@ fun ExpenseEditor(
                     Icon(Icons.Outlined.Delete, null); Spacer(Modifier.width(4.dp)); Text("Delete")
                 }
             }
+        }
+
+        // The bank's own words help to recognise a payment that names nobody.
+        if (!initial?.smsBody.isNullOrBlank()) {
+            var showSms by rememberSaveable { mutableStateOf(false) }
+            Text(
+                if (showSms) initial!!.smsBody!!.trim() else "Show message",
+                style = if (showSms) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelLarge,
+                color = if (showSms) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { showSms = !showSms }.padding(vertical = 8.dp),
+            )
         }
 
         // Expense / income
@@ -305,9 +320,23 @@ fun ExpenseEditor(
             repeat((4 - (picker.size + 1) % 4) % 4) { Spacer(Modifier.weight(1f)) }
         }
 
-        if (offerSimilar) {
+        val label = Categories.of(category, isIncome).label
+        if (similar.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            SimilarRow(similar, Categories.of(category, isIncome).label, applySimilar) { similarChoice = it }
+            val names = similar.map { it.title }.distinct()
+            SimilarRow(
+                "Also put ${similar.size} similar in $label",
+                names.take(3).joinToString(", ") + if (names.size > 3) " and ${names.size - 3} more" else "",
+                applySimilar,
+            ) { similarChoice = it }
+        }
+        if (maybe.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            SimilarRow(
+                "Also put ${maybe.size} more in $label",
+                "${initial?.sourceLabel}, other amounts. The messages don't say who was paid",
+                applyMaybe,
+            ) { applyMaybe = it }
         }
 
         // Source
@@ -436,8 +465,7 @@ private fun CategoryTile(c: CategoryInfo, selected: Boolean, modifier: Modifier 
 }
 
 @Composable
-private fun SimilarRow(similar: List<Expense>, category: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val names = similar.map { it.title }.distinct()
+private fun SimilarRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -449,12 +477,12 @@ private fun SimilarRow(similar: List<Expense>, category: String, checked: Boolea
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
-                "Also file ${similar.size} similar under $category",
+                title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
-                names.take(3).joinToString(", ") + if (names.size > 3) " and ${names.size - 3} more" else "",
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 maxLines = 2,

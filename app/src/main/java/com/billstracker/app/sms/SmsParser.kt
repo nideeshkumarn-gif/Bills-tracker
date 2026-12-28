@@ -44,7 +44,7 @@ object SmsParser {
     private val bareAmount = Regex("""(?i)\b(?:debited|deducted|withdrawn|spent|paid|sent)\s+(?:by|for|of|with)?\s*$NUM""")
 
     private val strongDebit = Regex(
-        """(?i)\b(debited|debit(?:ed)? of|spent|sent|paid|withdrawn|withdrawal|purchase[d]?|deducted|charged|used for|txn of|transaction of|dr\.?)(?![a-z])"""
+        """(?i)\b(debited|debit(?:ed)? of|spent|sent|paid|withdrawn|withdrawal|purchase[d]?|deducted|charged|debit by|used for|txn of|transaction of|dr\.?)(?![a-z])"""
     )
     private val creditWords = Regex("""(?i)\b(credited|received|deposited|refund(?:ed)?|cashback)\b""")
     private val instrument = Regex("""(?i)(a/c|acct|account|(?<![a-z])ac(?![a-z])|card|upi|vpa|wallet|bank|atm|neft|imps|rtgs|ref)""")
@@ -114,6 +114,13 @@ object SmsParser {
     // Merchant patterns, most reliable first.
     private val vpaPattern = Regex("""(?i)\bvpa\s*:?\s*([a-z0-9.\-_]+@[a-z0-9]+)""")
     private val upiPathPattern = Regex("""(?i)upi/(?:p2[am]|dr|mb)/\d+/([a-z0-9 .&'_@-]+)""")
+    /** ICICI: "debited for Rs 1,000.00 on 05-Dec-26; GROWW INVEST TECH credited." */
+    private val creditedPayee = Regex("""(?i);\s*([a-z][a-z0-9 .&'*_-]{1,40}?)\s+credited\b""")
+    /** Auto-debits and dividends: "ACH D- INDIAN CLEARING CORP-0001", "InfoACH*Zerodha", "NACH MANDATE of BSE LTD". */
+    private val achName = Regex(
+        """(?i)(?:(?<![a-z])|(?<=info))n?ach(?![a-z])[\s*:/.-]*(?:(?:dr|d|debit|cr|c|credit)(?![a-z])[\s*:/.-]*)?""" +
+            """(?:tp\s+ach\s+)?(?:mandate\s+(?:of|for)\s+)?(?!(?:of|for|by|on|rs|inr|mandate|ref|txn)\b)([a-z][a-z0-9 .&'_]{2,40})"""
+    )
     private val merchantPatterns = listOf(
         Regex("""(?i)\b(?:at|@)\s+([a-z0-9][a-z0-9 .&'*_@/-]{1,40})"""),
         Regex("""(?i)\b(?:trf to|transferred to|transfer to|paid to|sent to|to)\s+([a-z0-9][a-z0-9 .&'*_@-]{1,40})"""),
@@ -125,10 +132,15 @@ object SmsParser {
         """(?i)\s+(?:on|ref|ref\.?no|refno|rrn|avl|avbl|bal|not|if|via|using|thru|through|txn|from|info|call|sms|dated|date|with|by|is|has|and|for|upi|imps|neft|-)(?=\s|[:.\-]|$)|[;,()\n]|\.\s|\.$|\s{2,}|\s-\s"""
     )
     private val junkMerchant = Regex(
-        """(?i)^(your|you|a/c|ac|account|card|credit card|debit card|bank|rs|inr|the|vpa|upi|ref|txn|mobile|net ?banking|date|\d.*)$"""
+        """(?i)^(your|you|a/c|ac|account|card|credit card|debit card|bank|rs|inr|the|vpa|upi|ref|txn|mobile|net ?banking|date|dispute.*|(?:rs|inr)\.?\s*\d.*|\d.*)$"""
     )
+    private val email = Regex("""(?i)^\S+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|in|co|org|net|bank)\b""")
     private val instrumentWords = Regex("""(?i)\b(a/c|account|acct|card|your|bank a/c)\b""")
     private val dateLike = Regex("""(?i)^\d{1,2}[-/ ]?(?:\d{1,2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)""")
+
+    /** True for names that older versions made up from bits of the SMS, or used when they found no payee. */
+    fun isMisread(merchant: String): Boolean = misread.containsMatchIn(merchant.trim())
+    private val misread = Regex("""(?i)^(?:(?:rs|inr)\.?\s*\d.*|dispute.*|n?ach\b.*|bil\*.*|bank debit|bank credit)$""")
 
     /** A spend or, failing that, money received. */
     fun parseAny(sender: String?, body: String): ParsedSpend? = parse(sender, body) ?: parseCredit(sender, body)
@@ -204,9 +216,11 @@ object SmsParser {
         vpaPattern.find(text)?.let { m -> cleanVpa(m.groupValues[1])?.let { return it } }
         upiPathPattern.find(text)?.let { m -> clean(m.groupValues[1])?.let { return it } }
         neftPayer.find(text)?.let { m -> clean(m.groupValues[1])?.let { return it } }
+        achName.find(text)?.let { m -> clean(m.groupValues[1])?.let { return it } }
         for (p in payerPatterns) {
             for (m in p.findAll(text)) {
                 val raw = m.groupValues[1]
+                if (email.containsMatchIn(raw)) continue
                 if (raw.contains('@')) {
                     cleanVpa(raw.trim().split(' ').first())?.let { return it }
                     continue
@@ -289,9 +303,15 @@ object SmsParser {
     private fun findMerchant(text: String): String? {
         vpaPattern.find(text)?.let { m -> cleanVpa(m.groupValues[1])?.let { return it } }
         upiPathPattern.find(text)?.let { m -> clean(m.groupValues[1])?.let { return it } }
+        creditedPayee.find(text)?.let { m -> clean(m.groupValues[1])?.let { return it } }
+        achName.find(text)?.let { m ->
+            // Say it was an auto-debit unless the name alone tells what it is for.
+            clean(m.groupValues[1])?.let { return if (CategoryGuesser.guess(it) == Category.OTHERS) "NACH $it" else it }
+        }
         for (p in merchantPatterns) {
             for (m in p.findAll(text)) {
                 val raw = m.groupValues[1]
+                if (email.containsMatchIn(raw)) continue
                 if (raw.contains('@')) {
                     cleanVpa(raw.trim().split(' ').first())?.let { return it }
                     continue
@@ -355,6 +375,8 @@ object CategoryGuesser {
         Category.HEALTH to "pharmacy|pharma|chemist|medical|medicals|apollo|medplus|1mg|tata 1mg|pharmeasy|netmeds|hospital|clinic|diagnostic|diagnostics|lab|labs|doctor|dr|practo|cult\\.?fit|cultfit|gym|fitness|healthkart|dental|healthcare",
         Category.EDUCATION to "school|college|university|udemy|coursera|byju'?s|unacademy|vedantu|fees|tuition|academy|books|bookstore|stationery|edtech|upgrad|simplilearn",
         Category.SHOPPING to "amazon|flipkart|myntra|ajio|meesho|nykaa|tata ?cliq|croma|reliance digital|decathlon|ikea|lifestyle|pantaloons|westside|max fashion|zara|h&m|uniqlo|trends|shoppers stop|mall|store|stores|mart|retail|fashion|apparel|electronics|snapdeal|firstcry|lenskart|bewakoof|boat|apple",
+        // Before EMI: mutual fund SIPs are collected by these clearing houses through ACH / NACH.
+        Category.INVESTMENTS to "indian clearing corp(?:oration)?(?: ltd| limited)?|iccl|nsccl|nse clearing|bse(?: ltd| limited)?|bse star|cams|mf|amc|mutual fund|mutual funds|sip",
         Category.EMI to "emi|loan|bajaj finserv|bajaj finance|home credit|nach|ach|finance|lending|kreditbee|moneyview|navi|cred",
         Category.INVESTMENTS to "zerodha|groww|upstox|mutual fund|mutual funds|sip|nps|ppf|kuvera|smallcase|indmoney|angel ?one|paytm money|etmoney|coin by zerodha|icici direct|hdfc securities|5paisa|dhan",
         Category.PERSONAL_CARE to "salon|spa|urban company|urbanclap|lakme|barber|parlour|parlor|beauty|naturals|grooming|unisex",

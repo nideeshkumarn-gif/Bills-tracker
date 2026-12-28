@@ -23,6 +23,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val expenses: StateFlow<List<Expense>?> =
         repo.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    init { viewModelScope.launch { runCatching { repo.catchUp() } } }
+
     /** Saves [e] and files [similar] under the same category. [onFiled] gets the similar ones that changed, if any. */
     fun save(e: Expense, similar: List<Expense> = emptyList(), onFiled: (List<Expense>) -> Unit = {}) = viewModelScope.launch {
         repo.save(e)
