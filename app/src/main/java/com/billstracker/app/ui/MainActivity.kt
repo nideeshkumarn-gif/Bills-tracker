@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.billstracker.app.data.Expense
+import com.billstracker.app.notify.EveningReminder
 import com.billstracker.app.security.PinManager
 import com.billstracker.app.settings.SettingsStore
 import com.billstracker.app.ui.screens.CreatePin
@@ -231,6 +232,10 @@ class MainActivity : FragmentActivity() {
                             notificationsGranted = notifOk,
                             biometricAvailable = biometricAvailable(),
                             onUpdate = { store.update(it) },
+                            onReminder = { on, minutes ->
+                                store.update { it.copy(reminder = on, reminderMinutes = minutes) }
+                                EveningReminder.onSettingsChanged(this@MainActivity)
+                            },
                             onRequestPermissions = requestPermissions,
                             onChangePin = { changingPin = true },
                             onImport = {

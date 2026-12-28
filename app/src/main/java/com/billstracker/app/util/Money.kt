@@ -2,6 +2,8 @@ package com.billstracker.app.util
 
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -57,6 +59,9 @@ object Dates {
     }
 
     fun time(t: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t))
+    /** [minutes] after midnight as a time of day, like "9:00 PM". */
+    fun timeOfDay(minutes: Int): String =
+        LocalTime.of(minutes / 60, minutes % 60).format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
     fun dateTime(t: Long): String = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(t))
     fun iso(t: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(t))
 }
