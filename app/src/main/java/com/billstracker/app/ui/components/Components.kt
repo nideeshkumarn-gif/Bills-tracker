@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +42,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -55,6 +58,7 @@ import com.billstracker.app.data.Expense
 import com.billstracker.app.model.Category
 import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.util.Dates
+import com.billstracker.app.util.IconImage
 import com.billstracker.app.util.Money
 
 fun Category.color(): Color = Color(colorHex)
@@ -63,18 +67,28 @@ fun CategoryInfo.color(): Color = Color(colorHex)
 /** Green used for money coming in. */
 val IncomeGreen = Color(0xFF2E9E5B)
 
+/** Corner radius and background strength of a category icon, as a share of its size and of the category color. */
+const val BADGE_CORNER = 0.32f
+const val BADGE_TINT = 0.18f
+
 @Composable
 fun CategoryBadge(category: CategoryInfo, size: Dp = 44.dp) {
     Box(
         Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.32f))
-            .background(category.color().copy(alpha = 0.18f)),
+            .clip(RoundedCornerShape(size * BADGE_CORNER))
+            .background(category.color().copy(alpha = BADGE_TINT)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(category.emoji, fontSize = (size.value * 0.45f).sp)
+        val image = rememberIcon(category.image)
+        if (image != null) Image(image, null, Modifier.fillMaxSize())
+        else Text(category.emoji, fontSize = (size.value * 0.45f).sp)
     }
 }
+
+/** The category's picture icon, or null when it uses an emoji. */
+@Composable
+fun rememberIcon(image: String?): ImageBitmap? = remember(image) { image?.let { IconImage.decode(it) }?.asImageBitmap() }
 
 @Composable
 fun ExpenseRow(e: Expense, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -200,7 +214,7 @@ fun PinPad(
                             when {
                                 error -> MaterialTheme.colorScheme.error
                                 filled -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
                             }
                         )
                 )

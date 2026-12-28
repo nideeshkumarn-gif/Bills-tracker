@@ -10,12 +10,15 @@ and lets you file them with one tap.
 - **No-effort entry.** The notification has *Add note* (type right in the notification),
   *Save as <suggested category>* and *Not a spend*. Tapping it opens a bottom sheet over
   whatever app you're in. Categories are guessed from the shop name and learned from your past choices.
+- **Similar spends together.** Categorise one spend and the others waiting for review from the same shop,
+  app or person get the same category. You can switch this off per spend, or undo it.
+- **Your own categories,** with an icon from a grouped set of emoji or cropped from any picture on the phone.
 - **Manual entry** with the + button, or long-press the app icon → *Add expense*.
 - **Insights:** donut chart by category, tap a category to see its spends, day-by-day bars,
   totals per account/card, change vs last month, monthly budget.
 - **Locked** with a 4-digit PIN plus fingerprint/face. Auto-lock delay is configurable.
 - **Themes:** light/dark/auto, five colour palettes, or match your wallpaper (Android 12+).
-- **Import** the last 30 days of bank SMS, **export** everything to CSV.
+- **Import** the last 30 days of bank SMS, **export** everything to CSV and **restore** it from that file.
 - Everything stays on the phone. No internet permission.
 
 ## Build and install (Android Studio)
@@ -37,6 +40,9 @@ To make a standalone APK to share/install: **Build → Generate App Bundles or A
 Every push to `main` and every pull request builds a debug APK on GitHub Actions.
 Open the repo's **Actions** tab, pick the latest **Build APK** run, and download
 **bills-tracker-debug** under *Artifacts* (it's a zip containing `app-debug.apk`).
+
+Builds are signed with the key in the repository secret `SIGNING_KEYSTORE` (a base64 PKCS12 file), so each
+APK installs over the last one. Keep a copy of that key: without it, installed apps can't be updated.
 
 ## Project layout
 - `sms/SmsParser.kt` – the SMS reader (unit tests in `app/src/test`, run with `./gradlew test`)

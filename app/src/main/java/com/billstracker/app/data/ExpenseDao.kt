@@ -8,6 +8,9 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** The parts of an already categorised entry needed to recognise similar ones. */
+data class FiledSpend(val merchant: String, val smsBody: String?, val category: String, val amount: Double, val sourceName: String)
+
 @Dao
 interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE ignored = 0 ORDER BY timestamp DESC")
@@ -28,8 +31,12 @@ interface ExpenseDao {
     @Delete
     suspend fun delete(expense: Expense)
 
-    @Query("SELECT category FROM expenses WHERE merchant = :merchant AND merchant != '' AND isIncome = :income AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1")
-    suspend fun lastCategoryFor(merchant: String, income: Boolean): String?
+    @Query("SELECT merchant, smsBody, category, amount, sourceName FROM expenses WHERE isIncome = :income AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1000")
+    suspend fun recentlyFiled(income: Boolean): List<FiledSpend>
+
+    /** Changes category and review state, unless the entry was changed meanwhile. Returns how many rows changed. */
+    @Query("UPDATE expenses SET category = :category, pending = :pending WHERE id = :id AND category = :oldCategory AND pending = :oldPending AND ignored = 0")
+    suspend fun refile(id: Long, oldCategory: String, oldPending: Boolean, category: String, pending: Boolean): Int
 
     @Query("UPDATE expenses SET category = :to WHERE category = :from")
     suspend fun moveCategory(from: String, to: String)
@@ -39,6 +46,13 @@ interface ExpenseDao {
 
     @Query("SELECT * FROM custom_categories ORDER BY name COLLATE NOCASE")
     suspend fun customCategoriesOnce(): List<CustomCategory>
+
+    @Query("SELECT COUNT(*) FROM expenses WHERE smsHash = :hash")
+    suspend fun countBySms(hash: String): Int
+
+    /** An entry with no SMS attached (restored or typed in) for the same amount in the same minute. */
+    @Query("SELECT * FROM expenses WHERE smsHash IS NULL AND ignored = 0 AND isIncome = :income AND ABS(amount - :amount) < 0.005 AND timestamp BETWEEN :from AND :to LIMIT 1")
+    suspend fun findWithoutSms(amount: Double, income: Boolean, from: Long, to: Long): Expense?
 
     @Insert
     suspend fun insertCategory(c: CustomCategory): Long

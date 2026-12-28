@@ -49,6 +49,8 @@ data class CategoryInfo(
     val colorHex: Long,
     val income: Boolean,
     val customId: Long? = null,
+    /** Icon made from a picture (see IconImage). Shown instead of [emoji] when set. */
+    val image: String? = null,
 ) {
     val isCustom: Boolean get() = customId != null
 
