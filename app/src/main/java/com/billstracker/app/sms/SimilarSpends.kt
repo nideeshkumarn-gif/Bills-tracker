@@ -15,14 +15,10 @@ object SimilarSpends {
         internal val tokens: List<String>,
         internal val payeeId: String?,
         internal val income: Boolean,
-        /** The SMS wording without amounts, dates and references. Null without an SMS. */
-        internal val wording: String?,
+        /** Last digits of the user's own account or card. */
         internal val account: String?,
         internal val paise: Long,
-    ) {
-        /** Whether the SMS identifies who was paid. Without that a match is a guess and needs the user's eye. */
-        val named: Boolean get() = tokens.isNotEmpty() || payeeId != null
-    }
+    )
 
     /** Names [SmsParser] falls back to when the SMS has no payee. Two of these need not be related. */
     private val unknownPayee = setOf(
@@ -39,7 +35,8 @@ object SimilarSpends {
     /** A UPI ID that is not part of an email address. */
     private val upiId = Regex("""(?i)(?<![a-z0-9.\-_])[a-z0-9.\-_]+@[a-z0-9]+(?![a-z0-9]|\.[a-z])""")
 
-    fun key(merchant: String, smsBody: String?, income: Boolean, amount: Double): Key {
+    /** [sourceName] is the stored account label, such as "AU Bank ••1234", for entries without an SMS. */
+    fun key(merchant: String, smsBody: String?, income: Boolean, amount: Double, sourceName: String = ""): Key {
         // The SMS beats the stored name, which may have been edited or read by an older version of the parser.
         val parsed = smsBody?.let { SmsParser.parseAny(null, it) }
         val name = (parsed?.merchant ?: merchant).trim().lowercase()
@@ -49,18 +46,21 @@ object SimilarSpends {
             val kept = words.filter { w -> w !in noise && w.any(Char::isLetter) && w.count(Char::isDigit) < 3 }
             kept.filterNot(months::matches).ifEmpty { kept }
         }
-        return Key(tokens, smsBody?.let { payeeId(it, income) }, income, smsBody?.let(::wording), parsed?.last4, Math.round(amount * 100))
+        return Key(tokens, smsBody?.let { payeeId(it, income) }, income, parsed?.last4 ?: sourceName.substringAfter("••", "").ifEmpty { null }, Math.round(amount * 100))
     }
 
-    private fun wording(body: String): String =
-        body.lowercase().split(Regex("\\s+")).filter { w -> w.none(Char::isDigit) }
-            .flatMap { it.split(separators) }.filter { it.isNotEmpty() }.joinToString(" ")
+    fun similar(a: Key, b: Key): Boolean = samePayee(a, b) || repeats(a, b)
 
-    fun similar(a: Key, b: Key): Boolean {
+    /**
+     * Neither SMS names the payee, but amount and account are the same: often a repeating payment, such as a SIP.
+     * UPI IDs and wording are ignored, because auto-pay can use a new ID or reference each time.
+     */
+    private fun repeats(a: Key, b: Key): Boolean = namelessFromSameAccount(a, b) && a.paise == b.paise
+
+    /** Both SMS identify the same shop, app or person. */
+    fun samePayee(a: Key, b: Key): Boolean {
         if (a.income != b.income) return false
         if (a.payeeId != null && a.payeeId == b.payeeId) return true
-        // Nobody named: the same amount in the same words is often a repeating payment, such as a SIP.
-        if (!a.named && !b.named) return a.wording != null && a.wording == b.wording && a.account == b.account && a.paise == b.paise
         if (a.tokens.isEmpty() || b.tokens.isEmpty()) return false
         val nameA = a.tokens.joinToString("")
         val nameB = b.tokens.joinToString("")
@@ -70,9 +70,10 @@ object SimilarSpends {
     }
 
     /** Neither SMS names the payee, but both are from the same account. Too weak to act on without asking. */
-    fun maybeSimilar(a: Key, b: Key): Boolean =
-        a.income == b.income && a.tokens.isEmpty() && b.tokens.isEmpty() &&
-            a.account != null && a.account == b.account && !similar(a, b)
+    fun maybeSimilar(a: Key, b: Key): Boolean = namelessFromSameAccount(a, b) && !similar(a, b)
+
+    private fun namelessFromSameAccount(a: Key, b: Key) =
+        a.income == b.income && a.tokens.isEmpty() && b.tokens.isEmpty() && a.account != null && a.account == b.account
 
     /** Banks cut long names: "Zepto Marketpla" is "Zepto Marketplace", but "Sri Lakshmi" is not "Sri Lakshmi Textiles". */
     private fun isCutOff(short: List<String>, long: List<String>): Boolean =

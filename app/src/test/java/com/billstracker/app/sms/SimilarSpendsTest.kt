@@ -14,6 +14,8 @@ class SimilarSpendsTest {
         return result
     }
 
+    private fun assertUnknown(k: SimilarSpends.Key) = assertFalse(SimilarSpends.samePayee(k, k))
+
     private fun fromSms(sender: String, body: String): SimilarSpends.Key {
         val p = SmsParser.parseAny(sender, body)!!
         return SimilarSpends.key(p.merchant, body, p.isCredit, p.amount)
@@ -49,7 +51,7 @@ class SimilarSpendsTest {
         assertFalse(similar("UPI payment", "UPI payment"))
         assertFalse(similar("Card payment", "Card payment"))
         assertFalse(similar("", ""))
-        assertFalse(SimilarSpends.key("Bank debit", null, false, 50.0).named)
+        assertUnknown(SimilarSpends.key("Bank debit", null, false, 50.0))
     }
 
     @Test fun numericUpiIdsMatchOnTheId() {
@@ -58,13 +60,13 @@ class SimilarSpendsTest {
         val b = fromSms("VM-HDFCBK", body.format("85.00", "09-12-26", "9876543210@ybl"))
         val c = fromSms("VM-HDFCBK", body.format("60.00", "05-12-26", "9123456780@ybl"))
         assertTrue(SimilarSpends.similar(a, b))
-        assertFalse(SimilarSpends.similar(a, c))
+        assertFalse(SimilarSpends.samePayee(a, c))
     }
 
     @Test fun ownUpiIdAndSupportEmailAreNotThePayee() {
-        assertFalse(SimilarSpends.key("UPI payment", "Rs 50 debited from your VPA 9876543210@ybl. UPI Ref 1", false, 50.0).named)
-        assertFalse(SimilarSpends.key("Card payment", "Rs 50 spent on card 1234. Write to help@bank.com", false, 50.0).named)
-        assertFalse(SimilarSpends.key("UPI received", "Rs 50 credited to your VPA 9876543210@ybl. UPI Ref 1", true, 50.0).named)
+        assertUnknown(SimilarSpends.key("UPI payment", "Rs 50 debited from your VPA 9876543210@ybl. UPI Ref 1", false, 50.0))
+        assertUnknown(SimilarSpends.key("Card payment", "Rs 50 spent on card 1234. Write to help@bank.com", false, 50.0))
+        assertUnknown(SimilarSpends.key("UPI received", "Rs 50 credited to your VPA 9876543210@ybl. UPI Ref 1", true, 50.0))
     }
 
     @Test fun spendAndIncomeAreNeverSimilar() {
@@ -104,6 +106,11 @@ class SimilarSpendsTest {
         assertTrue(SimilarSpends.similar(au("100.00", "08"), au("100.00", "15")))
         assertTrue(SimilarSpends.maybeSimilar(au("100.00", "08"), au("1,000.00", "28")))
         assertFalse(SimilarSpends.maybeSimilar(au("100.00", "08"), au("1,000.00", "28", account = "1111")))
-        assertFalse(au("100.00", "08").named)
+        // Auto-pay can use a new UPI ID and different words each time, and restored entries have no SMS.
+        fun toId(id: String) = fromSms("AD-AUBANK", "Rs.100.00 debited from A/c X9265 on 08-12-26 to VPA $id (UPI Ref No 634500001111)")
+        assertTrue(SimilarSpends.similar(toId("9876543210@ybl"), toId("9123456780@ybl")))
+        assertFalse(SimilarSpends.samePayee(toId("9876543210@ybl"), toId("9123456780@ybl")))
+        assertTrue(SimilarSpends.similar(toId("9876543210@ybl"), au("100.00", "15")))
+        assertTrue(SimilarSpends.similar(SimilarSpends.key("UPI payment", null, false, 100.0, "AU Bank ••9265"), au("100.00", "15")))
     }
 }

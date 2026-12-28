@@ -32,6 +32,8 @@ jobs:
             echo "SIGNING_KEY_PASSWORD=billstracker"
           } >> "$GITHUB_ENV"
       - run: ./gradlew testDebugUnitTest assembleDebug
+        env:
+          VERSION_CODE: ${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
           name: bills-tracker-debug

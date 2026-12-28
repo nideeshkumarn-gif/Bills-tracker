@@ -9,7 +9,7 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /** The parts of an already categorised entry needed to recognise similar ones. */
-data class FiledSpend(val merchant: String, val smsBody: String?, val category: String, val amount: Double)
+data class FiledSpend(val merchant: String, val smsBody: String?, val category: String, val amount: Double, val sourceName: String)
 
 @Dao
 interface ExpenseDao {
@@ -31,7 +31,7 @@ interface ExpenseDao {
     @Delete
     suspend fun delete(expense: Expense)
 
-    @Query("SELECT merchant, smsBody, category, amount FROM expenses WHERE isIncome = :income AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1000")
+    @Query("SELECT merchant, smsBody, category, amount, sourceName FROM expenses WHERE isIncome = :income AND pending = 0 AND ignored = 0 ORDER BY timestamp DESC LIMIT 1000")
     suspend fun recentlyFiled(income: Boolean): List<FiledSpend>
 
     /** Changes category and review state, unless the entry was changed meanwhile. Returns how many rows changed. */

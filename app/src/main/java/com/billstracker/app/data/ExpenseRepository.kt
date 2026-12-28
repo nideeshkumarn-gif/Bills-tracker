@@ -45,8 +45,11 @@ class ExpenseRepository private constructor(context: Context) {
     /** Accepts the suggested category. Returns the similar spends that were filed along with it. */
     suspend fun confirm(id: Long, note: String? = null): List<Expense> {
         val e = dao.get(id) ?: return emptyList()
-        // A notification can't show what else would change, so only follow a named payee.
-        val similar = if (e.pending && !isFallback(e.category) && e.similarityKey().named) similarTo(e).sure.filter { it.needsFiling(e.category) } else emptyList()
+        // A notification can't show what else would change, so only follow a payee that is known.
+        val key = e.similarityKey()
+        val similar = if (e.pending && !isFallback(e.category)) {
+            similarTo(e).sure.filter { it.needsFiling(e.category) && SimilarSpends.samePayee(key, it.similarityKey()) }
+        } else emptyList()
         dao.update(e.copy(pending = false, note = note?.takeIf { it.isNotBlank() } ?: e.note))
         return fileSimilar(similar, e.category)
     }
@@ -77,20 +80,33 @@ class ExpenseRepository private constructor(context: Context) {
     suspend fun undoSimilar(filed: List<Expense>, category: String) =
         filed.forEach { dao.refile(it.id, category, false, it.category, it.pending) }
 
-    private fun Expense.similarityKey() = similarityKey(merchant, smsBody, isIncome, amount)
+    private fun Expense.similarityKey() = similarityKey(merchant, smsBody, isIncome, amount, sourceName)
 
     // Reading an SMS is slow enough to matter when comparing hundreds of them.
     private val keys = ConcurrentHashMap<String, SimilarSpends.Key>()
-    private fun similarityKey(merchant: String, smsBody: String?, income: Boolean, amount: Double): SimilarSpends.Key =
-        keys.getOrPut("$income|$amount|$merchant|$smsBody") { SimilarSpends.key(merchant, smsBody, income, amount) }
+    private fun similarityKey(merchant: String, smsBody: String?, income: Boolean, amount: Double, sourceName: String): SimilarSpends.Key =
+        keys.getOrPut("$income|$amount|$sourceName|$merchant|$smsBody") { SimilarSpends.key(merchant, smsBody, income, amount, sourceName) }
 
-    /** The category last used for the same payee, or null if there is none or it says nothing. */
-    private suspend fun learnedCategory(key: SimilarSpends.Key, income: Boolean): String? =
-        dao.recentlyFiled(income)
-            .firstOrNull { !isFallback(it.category) && SimilarSpends.similar(key, similarityKey(it.merchant, it.smsBody, income, it.amount)) }
-            ?.category
-            // Ignore a remembered custom category that has since been deleted.
-            ?.takeIf { Categories.of(it, income).key == it }
+    /** [certain] means new entries can be filed under [category] without asking. */
+    private class Learned(val category: String, val certain: Boolean)
+
+    /**
+     * The category last used for similar entries, or null if there is none or it says nothing. Certain for a known
+     * payee. A nameless payment also needs two earlier ones with its amount and account, all filed the same way.
+     */
+    private suspend fun learned(key: SimilarSpends.Key, income: Boolean): Learned? {
+        val matches = dao.recentlyFiled(income).filterNot { isFallback(it.category) }
+            .map { it.category to similarityKey(it.merchant, it.smsBody, income, it.amount, it.sourceName) }
+            .filter { SimilarSpends.similar(key, it.second) }
+            // Ignore remembered custom categories that have since been deleted.
+            .filter { Categories.of(it.first, income).key == it.first }
+        matches.firstOrNull { SimilarSpends.samePayee(key, it.second) }?.let { return Learned(it.first, certain = true) }
+        val latest = matches.firstOrNull() ?: return null
+        return Learned(latest.first, certain = matches.size >= 2 && matches.all { it.first == latest.first })
+    }
+
+    /** Reads saved SMS ahead of time, so that similar entries show at once when the editor opens. */
+    suspend fun warmUp() = withContext(Dispatchers.Default) { dao.allOnce().forEach { it.similarityKey() } }
 
     /**
      * Applies better SMS reading and similar-spend matching to entries saved by older versions. Runs once per [CATCH_UP].
@@ -109,9 +125,8 @@ class ExpenseRepository private constructor(context: Context) {
                 dao.update(e.copy(merchant = spend.merchant, category = if (wasAchGuess || (e.pending && isFallback(e.category))) guess else e.category))
             }
             for (e in dao.allOnce().filter { it.pending }) {
-                val key = e.similarityKey()
-                val learned = learnedCategory(key, e.isIncome) ?: continue
-                dao.refile(e.id, e.category, true, learned, pending = !key.named)
+                val learned = learned(e.similarityKey(), e.isIncome) ?: continue
+                dao.refile(e.id, e.category, true, learned.category, pending = !learned.certain)
             }
         }
         prefs.edit().putInt("catchUp", CATCH_UP).apply()
@@ -142,9 +157,9 @@ class ExpenseRepository private constructor(context: Context) {
     suspend fun addFromSms(sender: String, body: String, time: Long, spend: ParsedSpend, pending: Boolean?): Long {
         if (pending == null && attachToExisting(body, time, spend)) return -1
         refreshCategories()
-        val key = similarityKey(spend.merchant, body, spend.isCredit, spend.amount)
-        val learned = withContext(Dispatchers.Default) { learnedCategory(key, spend.isCredit) }
-        val category = learned ?: spend.suggestedCategory.name
+        val key = similarityKey(spend.merchant, body, spend.isCredit, spend.amount, spend.sourceName)
+        val learned = withContext(Dispatchers.Default) { learned(key, spend.isCredit) }
+        val category = learned?.category ?: spend.suggestedCategory.name
         val e = Expense(
             amount = spend.amount,
             merchant = spend.merchant,
@@ -152,12 +167,8 @@ class ExpenseRepository private constructor(context: Context) {
             sourceType = spend.sourceType.name,
             sourceName = spend.sourceName,
             timestamp = time,
-            pending = when {
-                learned == null -> pending ?: isFallback(category)
-                key.named -> false
-                // Same account and amount, but nobody named: suggest the category and let the user decide.
-                else -> true
-            },
+            // An uncertain match only suggests the category and lets the user decide.
+            pending = if (learned != null) !learned.certain else pending ?: isFallback(category),
             fromSms = true,
             smsHash = hash(body.trim()),
             smsBody = body,
@@ -239,7 +250,7 @@ class ExpenseRepository private constructor(context: Context) {
 
     companion object {
         private const val MINUTE = 60_000L
-        private const val CATCH_UP = 1
+        private const val CATCH_UP = 2
 
         /** Whether a similar entry would change if it were filed under [category]. */
         fun Expense.needsFiling(category: String) = pending || this.category != category

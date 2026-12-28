@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.billstracker.app.data.CustomCategory
 import com.billstracker.app.settings.Palette
@@ -69,6 +70,8 @@ fun SettingsScreen(
     onSaveCategory: (CustomCategory) -> Unit = {},
     onDeleteCategory: (CustomCategory) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     var budgetDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<CustomCategory?>(null) }
     var newCategory by remember { mutableStateOf(false) }
@@ -179,7 +182,7 @@ fun SettingsScreen(
         }
 
         Text(
-            "Everything stays on this phone. Nothing is uploaded anywhere.",
+            "Everything stays on this phone. Nothing is uploaded anywhere.\nVersion $version",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),

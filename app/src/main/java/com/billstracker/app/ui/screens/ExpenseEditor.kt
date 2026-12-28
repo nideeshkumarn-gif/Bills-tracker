@@ -167,34 +167,41 @@ fun ExpenseEditor(
     val canSave = parsedAmount != null && parsedAmount > 0
 
     // Other entries from the same payee. Matched on what the SMS said, not on edits made here.
-    var found by remember { mutableStateOf(ExpenseRepository.Similar()) }
+    // Null while still looking.
+    var found by remember { mutableStateOf<ExpenseRepository.Similar?>(null) }
+    suspend fun findSimilar() = if (initial == null || isNew) ExpenseRepository.Similar() else ExpenseRepository.get(context).similarTo(initial)
     LaunchedEffect(initial?.id) {
-        if (initial != null && !isNew) found = ExpenseRepository.get(context).similarTo(initial)
+        found = findSimilar()
     }
     // Null until the user touches the switch: on, except for Others, which just means "not categorised yet".
     var similarChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val applySimilar = similarChoice ?: !ExpenseRepository.isFallback(category)
     var applyMaybe by rememberSaveable { mutableStateOf(false) }
     val sameType = isIncome == initial?.isIncome
-    val similar = if (sameType) found.sure.filter { it.needsFiling(category) } else emptyList()
-    val maybe = if (sameType) found.maybe.filter { it.needsFiling(category) } else emptyList()
+    fun toFile(entries: List<Expense>?) = if (sameType) entries.orEmpty().filter { it.needsFiling(category) } else emptyList()
+    val similar = toFile(found?.sure)
+    val maybe = toFile(found?.maybe)
+    var saving by remember { mutableStateOf(false) }
 
     fun save() {
-        if (!canSave) return
+        if (!canSave || saving) return
+        saving = true
         val base = initial ?: Expense(amount = 0.0)
-        onSave(
-            base.copy(
-                amount = parsedAmount!!,
-                merchant = merchant.trim(),
-                category = category,
-                sourceType = source.name,
-                isIncome = isIncome,
-                note = note.trim(),
-                timestamp = time,
-                pending = false,
-            ),
-            (if (applySimilar) similar else emptyList()) + (if (applyMaybe) maybe else emptyList()),
+        val saved = base.copy(
+            amount = parsedAmount!!,
+            merchant = merchant.trim(),
+            category = category,
+            sourceType = source.name,
+            isIncome = isIncome,
+            note = note.trim(),
+            timestamp = time,
+            pending = false,
         )
+        scope.launch {
+            // Someone quick can press Save before the search is done, so wait for it here.
+            val result = found ?: findSimilar()
+            onSave(saved, (if (applySimilar) toFile(result.sure) else emptyList()) + (if (applyMaybe) toFile(result.maybe) else emptyList()))
+        }
     }
 
     Column(

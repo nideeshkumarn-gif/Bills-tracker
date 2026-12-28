@@ -48,6 +48,10 @@ class SimilarFilingTest {
         // The next one is suggested but still asks, because the payee is unknown.
         assertEquals(inv to true, sms(nameless(100, 634500004)).let { it.category to it.pending })
 
+        // Once two like it are filed the same way, the next ones no longer ask.
+        repo.fileSimilar(repo.similarTo(first).sure, inv)
+        assertEquals(inv to false, sms(nameless(100, 634500005), pending = true).let { it.category to it.pending })
+
         // Correcting an entry that was already filed also corrects the others filed the same way.
         val a = sms(shop("RAJU TRADERS", 1)).also { repo.save(it.copy(pending = false)) }
         val b = sms(shop("RAJU TRADERS", 2)).also { repo.save(it.copy(pending = false)) }

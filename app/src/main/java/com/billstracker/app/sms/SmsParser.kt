@@ -169,9 +169,25 @@ object SmsParser {
     private val salaryWords = Regex("""(?i)\b(salary|sal(?:ary)? for|payroll|\bsal\b)""")
     private val interestWords = Regex("""(?i)\b(interest|int\.? ?(?:pd|paid|cr)|dividend|div\b)""")
 
+    // Patterns used while reading each SMS. Built once, because hundreds of messages are read in a row.
+    private val spaces = Regex("""\s+""")
+    private val debitCardWords = Regex("""debit card|\bdc\b""")
+    private val cardWords = Regex("""credit card|creditcard|\bcard\b""")
+    private val walletWords = Regex("""wallet|amazon ?pay balance|mobikwik|freecharge""")
+    private val upiWords = Regex("""\bupi\b|\bvpa\b|@[a-z]{2,}""")
+    private val notAPayer = Regex("""(?i)^(neft|imps|rtgs|upi|transfer|cash|a/c linked.*|linked.*|(?:rs|inr)\.?\s*\d.*)$""")
+    private val spentWords = Regex("""(?i)\b(debited|spent|withdrawn|sent|paid|purchase|deducted)\b""")
+    private val atmWord = Regex("""\batm\b""")
+    private val cashWords = Regex("""withdrawn|withdrawal|cash""")
+    private val creditCardWords = Regex("""credit card|creditcard|\bcc\b|avl lmt|avl limit|available limit|credit limit""")
+    private val anyCardWord = Regex("""\bcard\b""")
+    private val balanceWords = Regex("""bal|limit|lmt|avl|available|outstanding""")
+    private val vpaSeparators = Regex("""[._\-]""")
+    private val longNumber = Regex("""\d{4,}""")
+
     /** Reads an SMS that says money came in (credited / received / refund). Returns null for anything else. */
     fun parseCredit(sender: String?, body: String): ParsedSpend? {
-        val text = body.replace('\n', ' ').replace(Regex("""\s+"""), " ").trim()
+        val text = body.replace('\n', ' ').replace(spaces, " ").trim()
         if (text.isEmpty()) return null
         if (creditIgnore.containsMatchIn(text)) return null
         if (!creditVerb.containsMatchIn(text)) return null
@@ -187,10 +203,10 @@ object SmsParser {
 
         val lower = text.lowercase()
         val sourceType = when {
-            Regex("""debit card|\bdc\b""").containsMatchIn(lower) -> SourceType.DEBIT_CARD
-            Regex("""credit card|creditcard|\bcard\b""").containsMatchIn(lower) -> SourceType.CREDIT_CARD
-            Regex("""wallet|amazon ?pay balance|mobikwik|freecharge""").containsMatchIn(lower) -> SourceType.WALLET
-            Regex("""\bupi\b|\bvpa\b|@[a-z]{2,}""").containsMatchIn(lower) -> SourceType.UPI
+            debitCardWords.containsMatchIn(lower) -> SourceType.DEBIT_CARD
+            cardWords.containsMatchIn(lower) -> SourceType.CREDIT_CARD
+            walletWords.containsMatchIn(lower) -> SourceType.WALLET
+            upiWords.containsMatchIn(lower) -> SourceType.UPI
             else -> SourceType.BANK_ACCOUNT
         }
         val hint = when {
@@ -228,7 +244,7 @@ object SmsParser {
                 if (dateLike.containsMatchIn(raw.trim())) continue
                 val candidate = clean(raw) ?: continue
                 if (instrumentWords.containsMatchIn(candidate)) continue
-                if (Regex("""(?i)^(neft|imps|rtgs|upi|transfer|cash|a/c linked.*|linked.*|(?:rs|inr)\.?\s*\d.*)$""").matches(candidate)) continue
+                if (notAPayer.matches(candidate)) continue
                 return candidate
             }
         }
@@ -238,29 +254,29 @@ object SmsParser {
     // ---- Spends ----
 
     fun parse(sender: String?, body: String): ParsedSpend? {
-        val text = body.replace('\n', ' ').replace(Regex("""\s+"""), " ").trim()
+        val text = body.replace('\n', ' ').replace(spaces, " ").trim()
         if (text.isEmpty()) return null
         if (ignorePatterns.containsMatchIn(text)) return null
         val hasDebit = strongDebit.containsMatchIn(text)
         if (!hasDebit) return null
         // "credited" alone means money came in; with a debit word it is usually "debited from X and credited to Y".
-        if (creditWords.containsMatchIn(text) && !Regex("""(?i)\b(debited|spent|withdrawn|sent|paid|purchase|deducted)\b""").containsMatchIn(text)) return null
+        if (creditWords.containsMatchIn(text) && !spentWords.containsMatchIn(text)) return null
         if (!instrument.containsMatchIn(text)) return null
 
         val amount = findAmount(text) ?: return null
         if (amount <= 0.0) return null
 
         val lower = text.lowercase()
-        val isAtm = Regex("""\batm\b""").containsMatchIn(lower) &&
-            Regex("""withdrawn|withdrawal|cash""").containsMatchIn(lower)
+        val isAtm = atmWord.containsMatchIn(lower) &&
+            cashWords.containsMatchIn(lower)
 
         val sourceType = when {
-            Regex("""debit card|\bdc\b""").containsMatchIn(lower) -> SourceType.DEBIT_CARD
+            debitCardWords.containsMatchIn(lower) -> SourceType.DEBIT_CARD
             isAtm -> SourceType.DEBIT_CARD
-            Regex("""credit card|creditcard|\bcc\b|avl lmt|avl limit|available limit|credit limit""").containsMatchIn(lower) -> SourceType.CREDIT_CARD
-            Regex("""\bcard\b""").containsMatchIn(lower) -> SourceType.CREDIT_CARD
-            Regex("""wallet|amazon ?pay balance|mobikwik|freecharge""").containsMatchIn(lower) -> SourceType.WALLET
-            Regex("""\bupi\b|\bvpa\b|@[a-z]{2,}""").containsMatchIn(lower) -> SourceType.UPI
+            creditCardWords.containsMatchIn(lower) -> SourceType.CREDIT_CARD
+            anyCardWord.containsMatchIn(lower) -> SourceType.CREDIT_CARD
+            walletWords.containsMatchIn(lower) -> SourceType.WALLET
+            upiWords.containsMatchIn(lower) -> SourceType.UPI
             else -> SourceType.BANK_ACCOUNT
         }
 
@@ -281,7 +297,7 @@ object SmsParser {
     private fun findAmount(text: String): Double? {
         for (m in currencyAmount.findAll(text)) {
             val before = text.substring(maxOf(0, m.range.first - 25), m.range.first).lowercase()
-            if (Regex("""bal|limit|lmt|avl|available|outstanding""").containsMatchIn(before)) continue
+            if (balanceWords.containsMatchIn(before)) continue
             return m.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
         }
         return bareAmount.find(text)?.groupValues?.get(1)?.replace(",", "")?.trimEnd('.')?.toDoubleOrNull()
@@ -338,8 +354,8 @@ object SmsParser {
 
     private fun cleanVpa(vpa: String): String? {
         val handle = vpa.substringBefore('@')
-        var name = handle.replace(Regex("""[._\-]"""), " ")
-            .replace(Regex("""\d{4,}"""), " ")
+        var name = handle.replace(vpaSeparators, " ")
+            .replace(longNumber, " ")
             .split(' ')
             .filter { it.isNotBlank() && it.lowercase() !in setOf("upi", "pay", "payment", "payments", "paytmqr", "qr", "bharatpe", "ok", "rzp", "razorpay", "yespay", "mab") }
             .joinToString(" ")
