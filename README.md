@@ -17,6 +17,7 @@ and lets you file them with one tap.
 - **Insights:** donut chart by category, tap a category to see its spends, day-by-day bars,
   totals per account/card, change vs last month, monthly budget.
 - **Locked** with a 4-digit PIN plus fingerprint/face. Auto-lock delay is configurable.
+- **End-of-day reminder** around 9 PM, only when some spends still need a category. Change the time or turn it off in Settings.
 - **Themes:** light/dark/auto, five colour palettes, or match your wallpaper (Android 12+).
 - **Import** the last 30 days of bank SMS, **export** everything to CSV and **restore** it from that file.
 - Everything stays on the phone. No internet permission.

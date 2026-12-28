@@ -25,6 +25,10 @@ data class Settings(
     val lockDelaySeconds: Int = 30,
     val monthlyBudget: Double = 0.0,
     val smsAlerts: Boolean = true,
+    /** Remind once a day about spends without a category. */
+    val reminder: Boolean = true,
+    /** Time of that reminder, in minutes after midnight. */
+    val reminderMinutes: Int = 21 * 60,
 )
 
 /** Tiny SharedPreferences-backed settings with a StateFlow for Compose. */
@@ -43,6 +47,8 @@ class SettingsStore private constructor(context: Context) {
         lockDelaySeconds = prefs.getInt("lockDelay", 30),
         monthlyBudget = prefs.getFloat("budget", 0f).toDouble(),
         smsAlerts = prefs.getBoolean("smsAlerts", true),
+        reminder = prefs.getBoolean("reminder", true),
+        reminderMinutes = prefs.getInt("reminderMinutes", 21 * 60),
     )
 
     fun update(block: (Settings) -> Settings) {
@@ -56,6 +62,8 @@ class SettingsStore private constructor(context: Context) {
             .putInt("lockDelay", s.lockDelaySeconds)
             .putFloat("budget", s.monthlyBudget.toFloat())
             .putBoolean("smsAlerts", s.smsAlerts)
+            .putBoolean("reminder", s.reminder)
+            .putInt("reminderMinutes", s.reminderMinutes)
             .apply()
         _state.value = s
     }
