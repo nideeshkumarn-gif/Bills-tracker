@@ -6,6 +6,7 @@ import com.billstracker.app.ui.components.CategoryDialog
 import com.billstracker.app.ui.components.RemoveCategoryDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,7 +21,7 @@ class CategoryDialogTest {
         var saved: CategoryInfo? = null
         val screen = DialogScreen { CategoryDialog(food, income = false, lockType = true, onSave = { saved = it }, onDismiss = {}) }
         screen.type("Name", "groceries")
-        runCatching { screen.click("Save") }
+        assertTrue("Save is off for a taken name", runCatching { screen.click("Save") }.isFailure)
         assertNull(saved)
         screen.type("Name", "Eating out")
         screen.click("Save")

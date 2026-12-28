@@ -45,7 +45,8 @@ class DialogScreen(content: @Composable () -> Unit) {
     private fun node(text: String, action: androidx.compose.ui.semantics.SemanticsPropertyKey<*>): SemanticsNode {
         val nodes = roots(dialog.window!!.decorView).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }
         return nodes.firstOrNull { n ->
-            action in n.config && n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text }
+            // A greyed-out button still offers its action here, though a finger could not press it.
+            action in n.config && SemanticsProperties.Disabled !in n.config && n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text }
         } ?: error("No \"$text\" in ${nodes.mapNotNull { it.config.getOrNull(SemanticsProperties.Text) }}")
     }
 
