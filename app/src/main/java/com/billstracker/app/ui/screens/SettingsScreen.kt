@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,10 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.billstracker.app.data.CustomCategory
 import com.billstracker.app.settings.Palette
-import com.billstracker.app.ui.components.CategoryBadge
-import com.billstracker.app.ui.components.CategoryDialog
 import com.billstracker.app.settings.Settings
 import com.billstracker.app.settings.ThemeMode
 import com.billstracker.app.util.Money
@@ -66,20 +64,22 @@ fun SettingsScreen(
     onImport: () -> Unit,
     onExport: () -> Unit,
     onRestore: () -> Unit,
-    customCategories: List<CustomCategory> = emptyList(),
-    onSaveCategory: (CustomCategory) -> Unit = {},
-    onDeleteCategory: (CustomCategory) -> Unit = {},
 ) {
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     var budgetDialog by remember { mutableStateOf(false) }
-    var editingCategory by remember { mutableStateOf<CustomCategory?>(null) }
-    var newCategory by remember { mutableStateOf(false) }
+    var showCategories by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+
+    if (showCategories) {
+        CategoriesScreen(contentPadding, onBack = { showCategories = false })
+        return
+    }
 
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
             .padding(horizontal = 16.dp),
     ) {
@@ -131,26 +131,8 @@ fun SettingsScreen(
             LinkRow("Import last 30 days", "Find spends and money received in SMS already on your phone", onImport)
         }
 
-        Group("Your categories") {
-            customCategories.forEach { c ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { editingCategory = c }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CategoryBadge(c.toInfo(), 36.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(c.name, style = MaterialTheme.typography.titleSmall)
-                        Text(if (c.income) "Income" else "Expense", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            LinkRow(
-                "Add a category",
-                if (customCategories.isEmpty()) "Make your own, like Pets, Kids or Side income" else null,
-            ) { newCategory = true }
+        Group("Categories") {
+            LinkRow("Edit categories", "Rename, change the icon or colour, remove or add") { showCategories = true }
         }
 
         Group("Budget") {
@@ -189,18 +171,6 @@ fun SettingsScreen(
         )
     }
 
-    if (newCategory || editingCategory != null) {
-        val c = editingCategory
-        CategoryDialog(
-            initial = c,
-            income = c?.income ?: false,
-            lockType = false,
-            onDismiss = { newCategory = false; editingCategory = null },
-            onSave = { onSaveCategory(it); newCategory = false; editingCategory = null },
-            onDelete = c?.let { { onDeleteCategory(it); editingCategory = null } },
-        )
-    }
-
     if (budgetDialog) {
         var text by remember { mutableStateOf(if (settings.monthlyBudget > 0) settings.monthlyBudget.toLong().toString() else "") }
         AlertDialog(
@@ -225,7 +195,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+internal fun Group(title: String, content: @Composable () -> Unit) {
     Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 8.dp, top = 24.dp, bottom = 8.dp))
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -249,7 +219,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 }
 
 @Composable
-private fun LinkRow(title: String, subtitle: String?, onClick: () -> Unit) {
+internal fun LinkRow(title: String, subtitle: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

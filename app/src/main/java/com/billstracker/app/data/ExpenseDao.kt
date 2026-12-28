@@ -60,8 +60,27 @@ interface ExpenseDao {
     @Update
     suspend fun updateCategory(c: CustomCategory)
 
-    @Delete
-    suspend fun deleteCategory(c: CustomCategory)
+    @Query("DELETE FROM custom_categories WHERE id = :id")
+    suspend fun deleteCategory(id: Long)
+
+    @Query("SELECT COUNT(*) FROM expenses WHERE category = :category AND ignored = 0")
+    suspend fun countInCategory(category: String): Int
+
+    @Query("SELECT * FROM built_in_edits")
+    fun observeBuiltInEdits(): Flow<List<BuiltInEdit>>
+
+    @Query("SELECT * FROM built_in_edits")
+    suspend fun builtInEditsOnce(): List<BuiltInEdit>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveBuiltInEdit(e: BuiltInEdit)
+
+    /** Built-ins that were removed in favour of [from] now lead to [to]. */
+    @Query("UPDATE built_in_edits SET movedTo = :to WHERE movedTo = :from")
+    suspend fun redirectRemoved(from: String, to: String)
+
+    @Query("UPDATE built_in_edits SET movedTo = NULL WHERE `key` = :key")
+    suspend fun bringBack(key: String)
 
     @Query("SELECT * FROM expenses WHERE ignored = 0 ORDER BY timestamp DESC")
     suspend fun allOnce(): List<Expense>

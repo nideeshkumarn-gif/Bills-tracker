@@ -54,6 +54,10 @@ data class CategoryInfo(
 ) {
     val isCustom: Boolean get() = customId != null
 
+    /** For small tiles: "Food" for "Food & Dining". Names the user chose are kept whole. */
+    val shortLabel: String
+        get() = if (Category.entries.any { it.name == key && it.label == label }) label.substringBefore(" &").substringBefore(" ") else label
+
     companion object {
         const val CUSTOM_PREFIX = "c:"
         fun from(c: Category) = CategoryInfo(c.name, c.label, c.emoji, c.colorHex, c.income)

@@ -162,7 +162,6 @@ class MainActivity : FragmentActivity() {
     private fun MainScaffold(smsOk: Boolean, notifOk: Boolean, requestPermissions: () -> Unit) {
         val vm: MainViewModel = viewModel()
         val expenses by vm.expenses.collectAsStateWithLifecycle()
-        val customCategories by vm.customCategories.collectAsStateWithLifecycle()
         val settings by store.state.collectAsStateWithLifecycle()
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var editing by remember { mutableStateOf<Expense?>(null) }
@@ -239,9 +238,6 @@ class MainActivity : FragmentActivity() {
                             },
                             onExport = { exportLauncher.launch("bills-tracker-export.csv") },
                             onRestore = { restoreLauncher.launch(arrayOf("*/*")) },
-                            customCategories = customCategories,
-                            onSaveCategory = { vm.saveCategory(it) },
-                            onDeleteCategory = { vm.deleteCategory(it) },
                         )
                     }
                 }

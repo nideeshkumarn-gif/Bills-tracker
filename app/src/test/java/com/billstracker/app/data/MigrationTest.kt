@@ -39,5 +39,6 @@ class MigrationTest {
 
         dao.updateCategory(pets.copy(image = "picture"))
         assertEquals("picture", dao.customCategoriesOnce().single().image)
+        assertEquals(emptyList<BuiltInEdit>(), dao.builtInEditsOnce())
     }
 }
