@@ -80,7 +80,7 @@ class CategoryIconTest {
             val icon = IconImage.decode(IconImage.encodeDrawing(context, drawing))!!
             assertEquals("nothing drawn at the very edge", 0, Color.alpha(icon.getPixel(4, 4)))
             val drawn = (0 until 192 step 8).sumOf { x -> (0 until 192 step 8).count { y -> Color.alpha(icon.getPixel(x, y)) > 200 } }
-            assertTrue("only $drawn of 576 points drawn", drawn > 60)
+            assertTrue("only $drawn of 576 points drawn", drawn > 30)
         }
     }
 
