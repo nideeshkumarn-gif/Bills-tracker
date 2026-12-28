@@ -79,6 +79,18 @@ object IconImage {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
+    /** Makes an icon from one of the app's own drawings, with a little space around it. */
+    fun encodeDrawing(context: Context, drawing: Int): String {
+        val size = ICON_SIZE * 4
+        val margin = size / 6
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        context.getDrawable(drawing)!!.apply {
+            setBounds(margin, margin, size - margin, size - margin)
+            draw(Canvas(bitmap))
+        }
+        return encode(bitmap, CropFrame.cover(size, size))
+    }
+
     /** The icon made by [encode], or null if the text is damaged. */
     fun decode(image: String): Bitmap? = cache.get(image) ?: runCatching {
         val bytes = Base64.decode(image, Base64.NO_WRAP)

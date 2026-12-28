@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.billstracker.app.R
 import com.billstracker.app.data.CustomCategory
 import com.billstracker.app.ui.components.CategoryDialog
 import com.billstracker.app.ui.components.CropIconDialog
@@ -72,6 +73,15 @@ class CategoryIconTest {
         screen.click("Use typed")
         screen.click("Save")
         assertEquals("🫖" to null, saved?.let { it.emoji to it.image })
+    }
+
+    @Test fun drawnIconsCanBeUsed() {
+        listOf(R.drawable.icon_wifi, R.drawable.icon_router, R.drawable.icon_ethernet).forEach { drawing ->
+            val icon = IconImage.decode(IconImage.encodeDrawing(context, drawing))!!
+            assertEquals("nothing drawn at the very edge", 0, Color.alpha(icon.getPixel(4, 4)))
+            val drawn = (0 until 192 step 8).sumOf { x -> (0 until 192 step 8).count { y -> Color.alpha(icon.getPixel(x, y)) > 200 } }
+            assertTrue("only $drawn of 576 points drawn", drawn > 60)
+        }
     }
 
     @Test fun cropDialogReturnsTheFrame() {

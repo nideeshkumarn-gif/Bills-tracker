@@ -3,6 +3,7 @@ package com.billstracker.app.ui.components
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -39,21 +40,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.billstracker.app.R
 import com.billstracker.app.model.IconLibrary
 import com.billstracker.app.util.CropFrame
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+/** Icons that emoji lack, or that many phones can't show yet. */
+private val internetDrawings = listOf(
+    "Wi-Fi" to R.drawable.icon_wifi,
+    "Broadband router" to R.drawable.icon_router,
+    "Network cable" to R.drawable.icon_ethernet,
+)
+
 /** All the ready-made icons by topic, plus a field for any other emoji. */
 @Composable
-fun IconPickerDialog(selected: String?, tint: Color, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun IconPickerDialog(
+    selected: String?,
+    tint: Color,
+    onPick: (String) -> Unit,
+    onPickDrawing: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
     // Older phones can't draw the newest emoji; leave those out rather than show empty boxes.
     val groups = remember {
         val paint = Paint()
@@ -82,6 +98,12 @@ fun IconPickerDialog(selected: String?, tint: Color, onPick: (String) -> Unit, o
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
                             )
+                        }
+                        if (title == IconLibrary.INTERNET) items(internetDrawings) { (name, drawing) ->
+                            Box(
+                                Modifier.size(44.dp).clip(CircleShape).clickable { onPickDrawing(drawing) },
+                                contentAlignment = Alignment.Center,
+                            ) { Image(painterResource(drawing), name, Modifier.size(26.dp)) }
                         }
                         items(icons) { e -> EmojiChoice(e, e == selected, tint) { onPick(e) } }
                     }
