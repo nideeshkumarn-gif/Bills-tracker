@@ -214,7 +214,7 @@ fun PinPad(
                             when {
                                 error -> MaterialTheme.colorScheme.error
                                 filled -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
                             }
                         )
                 )
