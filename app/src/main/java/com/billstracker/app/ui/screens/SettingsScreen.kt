@@ -1,6 +1,7 @@
 package com.billstracker.app.ui.screens
 
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.billstracker.app.settings.Palette
 import com.billstracker.app.settings.Settings
 import com.billstracker.app.settings.ThemeMode
+import com.billstracker.app.util.Dates
 import com.billstracker.app.util.Money
 
 @Composable
@@ -64,10 +69,12 @@ fun SettingsScreen(
     onImport: () -> Unit,
     onExport: () -> Unit,
     onRestore: () -> Unit,
+    onReminder: (on: Boolean, minutes: Int) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     var budgetDialog by remember { mutableStateOf(false) }
+    var reminderDialog by remember { mutableStateOf(false) }
     var showCategories by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
 
@@ -131,6 +138,17 @@ fun SettingsScreen(
             LinkRow("Import last 30 days", "Find spends and money received in SMS already on your phone", onImport)
         }
 
+        Group("End-of-day reminder") {
+            SwitchRow(
+                "Remind me to categorise",
+                if (notificationsGranted) "Only when some spends still need a category" else "Notification permission is off",
+                settings.reminder && notificationsGranted,
+            ) { v -> if (v && !notificationsGranted) onRequestPermissions(); onReminder(v, settings.reminderMinutes) }
+            if (settings.reminder && notificationsGranted) {
+                LinkRow("Reminder time", "Around ${Dates.timeOfDay(settings.reminderMinutes)}") { reminderDialog = true }
+            }
+        }
+
         Group("Categories") {
             LinkRow("Edit categories", "Rename, change the icon or colour, remove or add") { showCategories = true }
         }
@@ -171,6 +189,14 @@ fun SettingsScreen(
         )
     }
 
+    if (reminderDialog) {
+        ReminderTimeDialog(
+            minutes = settings.reminderMinutes,
+            onDismiss = { reminderDialog = false },
+            onSave = { onReminder(true, it); reminderDialog = false },
+        )
+    }
+
     if (budgetDialog) {
         var text by remember { mutableStateOf(if (settings.monthlyBudget > 0) settings.monthlyBudget.toLong().toString() else "") }
         AlertDialog(
@@ -192,6 +218,19 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReminderTimeDialog(minutes: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    val state = rememberTimePickerState(minutes / 60, minutes % 60, DateFormat.is24HourFormat(LocalContext.current))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reminder time") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { TimePicker(state) } },
+        confirmButton = { TextButton(onClick = { onSave(state.hour * 60 + state.minute) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
