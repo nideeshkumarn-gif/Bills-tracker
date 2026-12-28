@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.billstracker.app.data.Categories
+import com.billstracker.app.model.Category
 import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.model.IconLibrary
 import com.billstracker.app.security.PinManager
@@ -156,7 +157,8 @@ fun CategoryDialog(
                     Spacer(Modifier.height(12.dp))
                     if (onRemove != null) TextButton(onClick = onRemove) { Text("Remove category", color = MaterialTheme.colorScheme.error) }
                     else Text(
-                        "This one can't be removed, because it holds everything that has no other category.",
+                        if (Category.isOwnTransfer(initial.key)) "This one can't be removed, because it keeps transfers between your own accounts out of the totals."
+                        else "This one can't be removed, because it holds everything that has no other category.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

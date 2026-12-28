@@ -34,8 +34,11 @@ object Categories {
     fun removed(income: Boolean): List<CategoryInfo> =
         Category.builtIn(income).filter { edits[it.name]?.movedTo != null }.map(::builtIn)
 
-    /** Others / Other income catch whatever has no category, so they can be changed but not removed. */
-    fun canRemove(c: CategoryInfo): Boolean = !ExpenseRepository.isFallback(c.key)
+    /**
+     * Others / Other income catch whatever has no category, and matched transfers are filed as own account transfers.
+     * These can be changed but not removed.
+     */
+    fun canRemove(c: CategoryInfo): Boolean = !ExpenseRepository.isFallback(c.key) && !Category.isOwnTransfer(c.key)
 
     private fun find(key: String?): CategoryInfo? {
         if (key == null) return null

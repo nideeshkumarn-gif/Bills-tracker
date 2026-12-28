@@ -107,6 +107,7 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit, modifier: Modifier = Modifier) {
             val sub = buildString {
                 append(if (e.note.isNotBlank()) e.note else e.categoryInfo.label)
                 append(" · ").append(e.sourceLabel)
+                if (!e.countsInTotals) append(" · Not in totals")
             }
             Text(
                 sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -118,7 +119,7 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit, modifier: Modifier = Modifier) {
             Text(
                 (if (e.isIncome) "+" else "−") + Money.format(e.amount),
                 style = MaterialTheme.typography.titleMedium,
-                color = if (e.isIncome) IncomeGreen else Color.Unspecified,
+                color = if (!e.countsInTotals) MaterialTheme.colorScheme.onSurfaceVariant else if (e.isIncome) IncomeGreen else Color.Unspecified,
             )
             Text(Dates.time(e.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -73,7 +73,8 @@ class CategoryEditTest {
         assertEquals(1, Categories.custom.count { it.name.equals("Pets", ignoreCase = true) })
     }
 
-    @Test fun othersCannotBeRemoved() {
+    @Test fun someCannotBeRemoved() {
+        assertFalse(Categories.canRemove(Categories.of(Category.OWN_TRANSFER.name)))
         assertFalse(Categories.canRemove(Categories.of(others)))
         assertFalse(Categories.canRemove(Categories.of(Category.OTHER_INCOME.name)))
         assertTrue(Categories.canRemove(Categories.of(food)))

@@ -75,12 +75,13 @@ fun InsightsScreen(expenses: List<Expense>, contentPadding: PaddingValues, onAdd
 
     val (start, end) = Dates.monthRange(offset)
     val (prevStart, prevEnd) = Dates.monthRange(offset - 1)
-    val monthAll = expenses.filter { it.timestamp in start until end }
+    val counted = expenses.filter { it.countsInTotals }
+    val monthAll = counted.filter { it.timestamp in start until end }
     val month = monthAll.filter { !it.isIncome }
     val incomeList = monthAll.filter { it.isIncome }
     val total = month.sumOf { it.amount }
     val incomeTotal = incomeList.sumOf { it.amount }
-    val prevTotal = expenses.filter { !it.isIncome && it.timestamp in prevStart until prevEnd }.sumOf { it.amount }
+    val prevTotal = counted.filter { !it.isIncome && it.timestamp in prevStart until prevEnd }.sumOf { it.amount }
 
     val byIncomeCategory = incomeList.groupBy { it.categoryInfo }
         .map { (c, l) -> Triple(c, l.sumOf { it.amount }, l.size) }

@@ -13,6 +13,9 @@ and lets you file them with one tap.
 - **Similar spends together.** Categorise one spend and the others waiting for review from the same shop,
   app or person get the same category. You can switch this off per spend, or undo it.
 - **Categories you control.** Rename, restyle or remove any category, or add your own, with an icon from a grouped set of emoji or cropped from any picture on the phone.
+- **Own account transfers** are not counted as spent or received. When the messages for both sides share a
+  reference number they are filed by themselves; otherwise pick the *Own account transfer* category.
+  Repayments credited to a loan account are not counted as income.
 - **Manual entry** with the + button, or long-press the app icon → *Add expense*.
 - **Insights:** donut chart by category, tap a category to see its spends, day-by-day bars,
   totals per account/card, change vs last month, monthly budget.
