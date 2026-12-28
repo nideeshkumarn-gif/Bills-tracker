@@ -48,7 +48,6 @@ jobs:
         run: |
           mkdir -p /tmp/apk && cp app/build/outputs/apk/debug/app-debug.apk /tmp/apk/BillsTracker.apk
           cd /tmp/apk
-          cp -r /tmp/shots . || true
           echo "Built from $SRC at ${GITHUB_SHA}" > README.md
           git init -q -b apk-builds
           git config user.name "github-actions[bot]"
