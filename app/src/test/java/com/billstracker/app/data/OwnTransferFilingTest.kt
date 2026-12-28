@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +17,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class OwnTransferFilingTest {
+    @get:Rule val database = FreshDatabase()
+
     private val out = Category.OWN_TRANSFER.name
     private val into = Category.OWN_TRANSFER_IN.name
 
@@ -29,8 +32,8 @@ class OwnTransferFilingTest {
         }
         suspend fun debit(amount: Int, ref: String) =
             sms("AD-AUBANK", "Debited INR $amount.00 from A/c X9265 on 08-DEC-2026 via UPI Ref $ref. Bal INR 5,000.00 -AU Bank")
-        suspend fun credit(amount: Int, ref: String) =
-            sms("VM-HDFCBK", "Rs.$amount.00 credited to A/c XX1234 on 08-12-26 by VPA 9876543210@ybl (UPI Ref No $ref).")
+        suspend fun credit(amount: Int, ref: String, from: String = "9876543210@ybl") =
+            sms("VM-HDFCBK", "Rs.$amount.00 credited to A/c XX1234 on 08-12-26 by VPA $from (UPI Ref No $ref).")
 
         // Counted until the SMS for the other side arrives. Then both sides leave the totals without a review.
         val a = debit(5000, "634500000001")
@@ -41,9 +44,12 @@ class OwnTransferFilingTest {
         assertEquals(into to false, b.let { it.category to it.pending })
         assertFalse(repo.get(a.id)!!.countsInTotals || b.countsInTotals)
 
+        // The UPI ID it came from is known to be the user's own from now on.
+        assertFalse(credit(300, "634500000009").countsInTotals)
+
         // Same amount but another payment: still counted.
         assertTrue(debit(700, "634500000002").countsInTotals)
-        assertTrue(credit(700, "634500000003").countsInTotals)
+        assertTrue(credit(700, "634500000003", "ravi@ybl").countsInTotals)
 
         // Nameless payments are only ever suggested as own transfers, and count until confirmed.
         for (ref in listOf("634500000004", "634500000005", "634500000006")) {
@@ -59,7 +65,7 @@ class OwnTransferFilingTest {
         // A category the user chose for one side wins.
         val rent = debit(8000, "634500000007")
         repo.save(rent.copy(category = Category.RENT.name, pending = false))
-        assertTrue(credit(8000, "634500000007").countsInTotals)
+        assertTrue(credit(8000, "634500000007", "landlord@ybl").countsInTotals)
         assertEquals(Category.RENT.name, repo.get(rent.id)!!.category)
 
         // Entries saved by older versions are paired up once, including ones filed under Transfers.
