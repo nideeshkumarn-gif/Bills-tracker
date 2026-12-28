@@ -21,6 +21,8 @@ enum class Category(val label: String, val emoji: String, val colorHex: Long, va
     PERSONAL_CARE("Personal care", "💇", 0xFFF06292),
     GIFTS("Gifts & Donations", "🎁", 0xFFEF5350),
     TRANSFERS("Transfers", "🔁", 0xFF7E57C2),
+    /** Money moved to another account of the user. Not a spend, so left out of totals. */
+    OWN_TRANSFER("Own account transfer", "🔄", 0xFF90A4AE),
     CASH("Cash & ATM", "💵", 0xFF4DB6AC),
     OTHERS("Others", "📦", 0xFF9E9E9E),
 
@@ -29,11 +31,15 @@ enum class Category(val label: String, val emoji: String, val colorHex: Long, va
     RECEIVED("Money received", "📥", 0xFF00897B, income = true),
     REFUNDS("Refunds & Cashback", "↩️", 0xFF43A047, income = true),
     INTEREST("Interest & Dividends", "🪙", 0xFF7CB342, income = true),
+    /** The receiving side of [OWN_TRANSFER]. */
+    OWN_TRANSFER_IN("Own account transfer", "🔄", 0xFF90A4AE, income = true),
     OTHER_INCOME("Other income", "💰", 0xFF8BC34A, income = true);
 
     companion object {
         fun of(name: String?): Category = entries.firstOrNull { it.name == name } ?: OTHERS
         fun builtIn(income: Boolean): List<Category> = entries.filter { it.income == income }
+        fun ownTransfer(income: Boolean): Category = if (income) OWN_TRANSFER_IN else OWN_TRANSFER
+        fun isOwnTransfer(key: String): Boolean = key == OWN_TRANSFER.name || key == OWN_TRANSFER_IN.name
         fun fallback(income: Boolean): Category = if (income) OTHER_INCOME else OTHERS
     }
 }

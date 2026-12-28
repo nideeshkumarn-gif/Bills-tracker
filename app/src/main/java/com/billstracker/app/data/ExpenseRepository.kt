@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.billstracker.app.model.Category
 import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.model.SourceType
+import com.billstracker.app.sms.OwnTransfers
 import com.billstracker.app.sms.ParsedSpend
 import com.billstracker.app.sms.SimilarSpends
 import com.billstracker.app.sms.SmsParser
@@ -102,7 +103,8 @@ class ExpenseRepository private constructor(context: Context) {
             .filter { Categories.of(it.first, income).key == it.first }
         matches.firstOrNull { SimilarSpends.samePayee(key, it.second) }?.let { return Learned(it.first, certain = true) }
         val latest = matches.firstOrNull() ?: return null
-        return Learned(latest.first, certain = matches.size >= 2 && matches.all { it.first == latest.first })
+        // A nameless payment is never left out of the totals without asking.
+        return Learned(latest.first, certain = !Category.isOwnTransfer(latest.first) && matches.size >= 2 && matches.all { it.first == latest.first })
     }
 
     /** Reads saved SMS ahead of time, so that similar entries show at once when the editor opens. */
@@ -117,6 +119,11 @@ class ExpenseRepository private constructor(context: Context) {
         refreshCategories()
         db.withTransaction {
             for (e in dao.allOnce()) {
+                // Older versions took a repayment reaching a loan account for income. Kept as ignored, like "Not income".
+                if (e.isIncome && e.smsBody?.let(SmsParser::isLoanRepayment) == true) {
+                    dao.update(e.copy(ignored = true, pending = false))
+                    continue
+                }
                 val spend = e.smsBody?.let { SmsParser.parseAny(null, it) } ?: continue
                 if (spend.isCredit != e.isIncome || spend.merchant == e.merchant || !SmsParser.isMisread(e.merchant)) continue
                 val guess = spend.suggestedCategory.name
@@ -128,9 +135,31 @@ class ExpenseRepository private constructor(context: Context) {
                 val learned = learned(e.similarityKey(), e.isIncome) ?: continue
                 dao.refile(e.id, e.category, true, learned.category, pending = !learned.certain)
             }
+            for (e in dao.allOnce().filter { !it.isIncome }) fileOwnTransfer(e)
         }
         prefs.edit().putInt("catchUp", CATCH_UP).apply()
     }
+
+    // ---- Transfers between the user's own accounts ----
+
+    /**
+     * If the SMS for the other side of [e] is here too, the money only moved between the user's accounts: files both
+     * sides as an own account transfer. Leaves both alone if either was put in some other category.
+     * Returns the other side, or null if nothing was found.
+     */
+    private suspend fun fileOwnTransfer(e: Expense): Expense? {
+        val body = e.smsBody ?: return null
+        if (!e.mayBeOwnTransfer()) return null
+        val other = dao.withAmount(e.amount, !e.isIncome, e.timestamp - TRANSFER_WINDOW, e.timestamp + TRANSFER_WINDOW)
+            .firstOrNull { it.mayBeOwnTransfer() && OwnTransfers.sameTransfer(body, it.smsBody!!) } ?: return null
+        for (side in listOf(e, other)) {
+            dao.refile(side.id, side.category, side.pending, Category.ownTransfer(side.isIncome).name, pending = false)
+        }
+        return other
+    }
+
+    private fun Expense.mayBeOwnTransfer() = pending || isFallback(category) || Category.isOwnTransfer(category) ||
+        category == Category.RECEIVED.name || category == Category.TRANSFERS.name
 
     // ---- Custom categories ----
 
@@ -153,8 +182,9 @@ class ExpenseRepository private constructor(context: Context) {
      * Stores a spend or income from an SMS. Returns the new row id, or -1 if this SMS was already stored.
      * [pending] = true means the user should review it, unless they already categorised the same payee before.
      * Null (importing old SMS) also accepts a category guessed from the name.
+     * [onOwnTransfer] gets the id of an earlier entry that turned out to be the other side of the same transfer.
      */
-    suspend fun addFromSms(sender: String, body: String, time: Long, spend: ParsedSpend, pending: Boolean?): Long {
+    suspend fun addFromSms(sender: String, body: String, time: Long, spend: ParsedSpend, pending: Boolean?, onOwnTransfer: (Long) -> Unit = {}): Long {
         if (pending == null && attachToExisting(body, time, spend)) return -1
         refreshCategories()
         val key = similarityKey(spend.merchant, body, spend.isCredit, spend.amount, spend.sourceName)
@@ -174,7 +204,13 @@ class ExpenseRepository private constructor(context: Context) {
             smsBody = body,
             isIncome = spend.isCredit,
         )
-        return dao.insert(e)
+        // In one transaction, because both SMS of a transfer can arrive at the same moment.
+        val (id, other) = db.withTransaction {
+            val id = dao.insert(e)
+            id to if (id > 0) fileOwnTransfer(e.copy(id = id)) else null
+        }
+        other?.let { onOwnTransfer(it.id) }
+        return id
     }
 
     /** When importing old SMS after a restore, connect the SMS to its restored entry instead of adding it twice. */
@@ -250,7 +286,9 @@ class ExpenseRepository private constructor(context: Context) {
 
     companion object {
         private const val MINUTE = 60_000L
-        private const val CATCH_UP = 2
+        private const val CATCH_UP = 3
+        /** The two SMS of one transfer can be this far apart. */
+        private const val TRANSFER_WINDOW = 3 * 24 * 60 * MINUTE
 
         /** Whether a similar entry would change if it were filed under [category]. */
         fun Expense.needsFiling(category: String) = pending || this.category != category

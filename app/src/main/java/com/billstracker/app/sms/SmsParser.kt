@@ -185,12 +185,28 @@ object SmsParser {
     private val vpaSeparators = Regex("""[._\-]""")
     private val longNumber = Regex("""\d{4,}""")
 
+    private const val LOAN_ACCOUNT = """loan\s*(?:a/c|account|acct|ac|no)(?![a-z])"""
+    private val creditedToLoan = Regex(
+        // "credited to your Home Loan A/c XX12", but not "credited to your A/c XX34 from loan account XX12"
+        """(?i)\b(?:credited|deposited|received|added)\b.{0,60}?\b(?:to|in|into|towards|against)\s+(?:(?!from\b|account\b|acct\b|ac\b)[a-z]+\s+){0,5}$LOAN_ACCOUNT""" +
+            // "Your loan account XX12 has been credited with"
+            """|(?<!from )(?<!from your )(?<!from the )\b$LOAN_ACCOUNT[^,;]{0,30}?\bcredited\b(?!\s+(?:to|in|into)\b)"""
+    )
+    private val loanPaidOut = Regex("""(?i)\bdisburs""")
+
+    /** The user's own repayment reaching their loan account. The debit from their bank is the spend; this is not income. */
+    fun isLoanRepayment(body: String): Boolean {
+        val text = body.replace('\n', ' ').replace(spaces, " ")
+        return creditedToLoan.containsMatchIn(text) && !loanPaidOut.containsMatchIn(text)
+    }
+
     /** Reads an SMS that says money came in (credited / received / refund). Returns null for anything else. */
     fun parseCredit(sender: String?, body: String): ParsedSpend? {
         val text = body.replace('\n', ' ').replace(spaces, " ").trim()
         if (text.isEmpty()) return null
         if (creditIgnore.containsMatchIn(text)) return null
         if (!creditVerb.containsMatchIn(text)) return null
+        if (isLoanRepayment(text)) return null
         val isRefund = refundWords.containsMatchIn(text)
         // "Debited from your a/c and credited to X" is a spend, unless it is a refund of an earlier purchase.
         if (debitVerb.containsMatchIn(text) && !isRefund) return null
