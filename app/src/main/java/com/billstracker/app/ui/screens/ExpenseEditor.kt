@@ -82,7 +82,7 @@ import com.billstracker.app.data.ExpenseRepository
 import com.billstracker.app.data.ExpenseRepository.Companion.needsFiling
 import com.billstracker.app.model.Category
 import com.billstracker.app.model.CategoryInfo
-import com.billstracker.app.ui.components.CategoryDialog
+import com.billstracker.app.ui.components.CategoryManager
 import com.billstracker.app.model.SourceType
 import com.billstracker.app.sms.CategoryGuesser
 import com.billstracker.app.ui.components.color
@@ -140,13 +140,16 @@ fun ExpenseEditor(
     var amount by rememberSaveable { mutableStateOf(initial?.amount?.let { fmtAmount(it) } ?: "") }
     var merchant by rememberSaveable { mutableStateOf(initial?.merchant ?: "") }
     var isIncome by rememberSaveable { mutableStateOf(initial?.isIncome ?: false) }
-    var category by rememberSaveable { mutableStateOf(initial?.category ?: Category.FOOD.name) }
+    var category by rememberSaveable { mutableStateOf(Categories.of(initial?.category ?: Category.FOOD.name, initial?.isIncome ?: false).key) }
     var userPickedCategory by rememberSaveable { mutableStateOf(!isNew) }
     var source by rememberSaveable { mutableStateOf(initial?.sourceEnum ?: SourceType.UPI) }
     var note by rememberSaveable { mutableStateOf(initial?.note ?: "") }
     var time by rememberSaveable { mutableLongStateOf(initial?.timestamp ?: System.currentTimeMillis()) }
     var showDate by remember { mutableStateOf(false) }
     var addingCategory by remember { mutableStateOf(false) }
+    // While on, tapping a category opens it for changes instead of choosing it.
+    var managing by rememberSaveable { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf<CategoryInfo?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = Categories.forPicker(isIncome)
@@ -155,7 +158,7 @@ fun ExpenseEditor(
         if (income == isIncome) return
         isIncome = income
         if (Categories.of(category, income).income != income || Categories.of(category, income).key != category) {
-            category = (if (income) Category.RECEIVED else Category.FOOD).name
+            category = Categories.of((if (income) Category.RECEIVED else Category.FOOD).name, income).key
             userPickedCategory = false
         }
     }
@@ -297,7 +300,7 @@ fun ExpenseEditor(
             value = merchant,
             onValueChange = {
                 merchant = it
-                if (!userPickedCategory && !isIncome) CategoryGuesser.guess(it).takeIf { c -> c != Category.OTHERS }?.let { c -> category = c.name }
+                if (!userPickedCategory && !isIncome) CategoryGuesser.guess(it).takeIf { c -> c != Category.OTHERS }?.let { c -> category = Categories.of(c.name).key }
             },
             label = { Text(if (isIncome) "Received from" else "Paid to") },
             placeholder = { Text(if (isIncome) "Employer, person or app" else "Shop, person or app") },
@@ -309,8 +312,15 @@ fun ExpenseEditor(
 
         // Category grid
         Spacer(Modifier.height(16.dp))
-        Text("Category", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (managing) "Tap a category to change or remove it" else "Category",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { managing = !managing }) { Text(if (managing) "Done" else "Edit") }
+        }
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -318,8 +328,9 @@ fun ExpenseEditor(
             maxItemsInEachRow = 4,
         ) {
             picker.forEach { c ->
-                CategoryTile(c, selected = c.key == category, modifier = Modifier.weight(1f)) {
-                    category = c.key; userPickedCategory = true
+                CategoryTile(c, selected = !managing && c.key == category, modifier = Modifier.weight(1f)) {
+                    if (managing) editingCategory = c
+                    else { category = c.key; userPickedCategory = true }
                 }
             }
             NewCategoryTile(Modifier.weight(1f)) { addingCategory = true }
@@ -404,17 +415,24 @@ fun ExpenseEditor(
     }
 
     if (addingCategory) {
-        CategoryDialog(
+        CategoryManager(
             initial = null,
             income = isIncome,
             lockType = true,
             onDismiss = { addingCategory = false },
-            onSave = { c ->
-                addingCategory = false
-                scope.launch {
-                    val id = ExpenseRepository.get(context).saveCategory(c)
-                    category = CategoryInfo.customKey(id); userPickedCategory = true
-                }
+            onSaved = { category = it; userPickedCategory = true },
+        )
+    }
+    editingCategory?.let { c ->
+        CategoryManager(
+            initial = c,
+            income = c.income,
+            lockType = true,
+            onDismiss = { editingCategory = null },
+            onRemoved = { movedTo ->
+                if (category == c.key) category = movedTo
+                // The similar entries may just have moved too.
+                scope.launch { found = findSimilar() }
             },
         )
     }
@@ -462,7 +480,7 @@ private fun CategoryTile(c: CategoryInfo, selected: Boolean, modifier: Modifier 
         else Text(c.emoji, fontSize = 22.sp)
         Spacer(Modifier.height(2.dp))
         Text(
-            if (c.isCustom) c.label else c.label.substringBefore(" &").substringBefore(" "),
+            c.shortLabel,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

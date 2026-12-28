@@ -143,6 +143,22 @@ class SmsParserTest {
         assertEquals(false, p.isCredit)
     }
 
+    @Test fun repaymentReachingALoanIsNotIncome() {
+        for (body in listOf(
+            "Rs.12,500.00 credited to your Loan A/c XX4321 on 05-12-26. Thank you. -HDFC Bank",
+            "INR 12,500.00 has been credited to your Home Loan Account No 000123454321 on 05-DEC-26. -ICICI Bank",
+            "Dear Customer, your loan account XX4321 has been credited with Rs 12,500.00 on 05-12-26. -SBI",
+            "EMI of Rs 12,500 received in your personal loan a/c XX4321 on 05/12/26. -Axis Bank",
+        )) assertNull(body, SmsParser.parseAny("VM-HDFCBK", body))
+    }
+
+    @Test fun loanDebitIsASpendAndLoanPaidOutIsIncome() {
+        val emi = spend("VM-HDFCBK", "Rs.12,500.00 debited from A/c XX1234 on 05-12-26 and credited to loan a/c XX4321. -HDFC Bank")
+        assertEquals(12500.0, emi.amount, 0.001)
+        income("VM-HDFCBK", "Rs.2,00,000.00 credited to your A/c XX1234 on 05-12-26 from loan account XX4321. -HDFC Bank")
+        income("VM-HDFCBK", "Rs.2,00,000.00 credited to your A/c XX1234 on 05-12-26 towards loan account XX4321 disbursement. -HDFC Bank")
+    }
+
     @Test fun ignoresCreditPromosAndFutureCredits() {
         assertNull(SmsParser.parseAny("AD-LOANAP", "Get Rs 5,00,000 credited to your bank account instantly! Apply now"))
         assertNull(SmsParser.parseAny("VM-HDFCBK", "Rs 1000 will be credited to your A/c XX1234 by 10-12-26"))

@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.billstracker.app.model.Category
 import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.model.SourceType
+import com.billstracker.app.sms.OwnTransfers
 import com.billstracker.app.sms.ParsedSpend
 import com.billstracker.app.sms.SimilarSpends
 import com.billstracker.app.sms.SmsParser
@@ -25,11 +26,11 @@ class ExpenseRepository private constructor(context: Context) {
 
     val all = dao.observeAll()
     val pending = dao.observePending()
-    val customCategories = dao.observeCustomCategories()
 
     init {
         // Keep the in-memory category list in sync so names and colors show everywhere.
-        scope.launch { customCategories.collect { Categories.custom = it } }
+        scope.launch { dao.observeCustomCategories().collect { Categories.custom = it } }
+        scope.launch { dao.observeBuiltInEdits().collect { edits -> Categories.edits = edits.associateBy { it.key } } }
     }
 
     suspend fun get(id: Long) = dao.get(id)
@@ -65,8 +66,10 @@ class ExpenseRepository private constructor(context: Context) {
      */
     suspend fun similarTo(e: Expense): Similar = withContext(Dispatchers.Default) {
         val key = e.similarityKey()
+        // The category may have been removed, and its entries moved, since [e] was read.
+        val category = Categories.of(e.category, e.isIncome).key
         val candidates = dao.allOnce().filter {
-            it.id != e.id && it.isIncome == e.isIncome && (it.pending || isFallback(it.category) || it.category == e.category)
+            it.id != e.id && it.isIncome == e.isIncome && (it.pending || isFallback(it.category) || it.category == category)
         }
         val (sure, rest) = candidates.partition { SimilarSpends.similar(key, it.similarityKey()) }
         Similar(sure, rest.filter { SimilarSpends.maybeSimilar(key, it.similarityKey()) })
@@ -98,11 +101,12 @@ class ExpenseRepository private constructor(context: Context) {
         val matches = dao.recentlyFiled(income).filterNot { isFallback(it.category) }
             .map { it.category to similarityKey(it.merchant, it.smsBody, income, it.amount, it.sourceName) }
             .filter { SimilarSpends.similar(key, it.second) }
-            // Ignore remembered custom categories that have since been deleted.
+            // Ignore remembered categories that have since been removed.
             .filter { Categories.of(it.first, income).key == it.first }
         matches.firstOrNull { SimilarSpends.samePayee(key, it.second) }?.let { return Learned(it.first, certain = true) }
         val latest = matches.firstOrNull() ?: return null
-        return Learned(latest.first, certain = matches.size >= 2 && matches.all { it.first == latest.first })
+        // A nameless payment is never left out of the totals without asking.
+        return Learned(latest.first, certain = !Category.isOwnTransfer(latest.first) && matches.size >= 2 && matches.all { it.first == latest.first })
     }
 
     /** Reads saved SMS ahead of time, so that similar entries show at once when the editor opens. */
@@ -117,49 +121,103 @@ class ExpenseRepository private constructor(context: Context) {
         refreshCategories()
         db.withTransaction {
             for (e in dao.allOnce()) {
+                // Older versions took a repayment reaching a loan account for income. Kept as ignored, like "Not income".
+                if (e.isIncome && e.smsBody?.let(SmsParser::isLoanRepayment) == true) {
+                    dao.update(e.copy(ignored = true, pending = false))
+                    continue
+                }
                 val spend = e.smsBody?.let { SmsParser.parseAny(null, it) } ?: continue
                 if (spend.isCredit != e.isIncome || spend.merchant == e.merchant || !SmsParser.isMisread(e.merchant)) continue
                 val guess = spend.suggestedCategory.name
                 // ACH used to mean a loan. A clearing house for mutual funds is never one.
                 val wasAchGuess = e.category == Category.EMI.name && guess == Category.INVESTMENTS.name
-                dao.update(e.copy(merchant = spend.merchant, category = if (wasAchGuess || (e.pending && isFallback(e.category))) guess else e.category))
+                val category = if (wasAchGuess || (e.pending && isFallback(e.category))) Categories.of(guess, e.isIncome).key else e.category
+                dao.update(e.copy(merchant = spend.merchant, category = category))
             }
             for (e in dao.allOnce().filter { it.pending }) {
                 val learned = learned(e.similarityKey(), e.isIncome) ?: continue
                 dao.refile(e.id, e.category, true, learned.category, pending = !learned.certain)
             }
+            for (e in dao.allOnce().filter { !it.isIncome }) fileOwnTransfer(e)
         }
         prefs.edit().putInt("catchUp", CATCH_UP).apply()
     }
 
-    // ---- Custom categories ----
+    // ---- Transfers between the user's own accounts ----
 
-    suspend fun saveCategory(c: CustomCategory): Long {
-        val id = if (c.id == 0L) dao.insertCategory(c) else { dao.updateCategory(c); c.id }
-        refreshCategories()
-        return id
+    /**
+     * If the SMS for the other side of [e] is here too, the money only moved between the user's accounts: files both
+     * sides as an own account transfer. Leaves both alone if either was put in some other category.
+     * Returns the other side, or null if nothing was found.
+     */
+    private suspend fun fileOwnTransfer(e: Expense): Expense? {
+        val body = e.smsBody ?: return null
+        if (!e.mayBeOwnTransfer()) return null
+        val other = dao.withAmount(e.amount, !e.isIncome, e.timestamp - TRANSFER_WINDOW, e.timestamp + TRANSFER_WINDOW)
+            .firstOrNull { it.mayBeOwnTransfer() && OwnTransfers.sameTransfer(body, it.smsBody!!) } ?: return null
+        for (side in listOf(e, other)) {
+            dao.refile(side.id, side.category, side.pending, Category.ownTransfer(side.isIncome).name, pending = false)
+        }
+        return other
     }
 
-    /** Deletes a custom category; its entries move to Others / Other income. */
-    suspend fun deleteCategory(c: CustomCategory) {
-        dao.moveCategory(c.key, Category.fallback(c.income).name)
-        dao.deleteCategory(c)
+    private fun Expense.mayBeOwnTransfer() = pending || isFallback(category) || Category.isOwnTransfer(category) ||
+        category == Category.RECEIVED.name || category == Category.TRANSFERS.name
+
+    // ---- Categories ----
+
+    /** Adds [c] when its key is empty, otherwise changes the existing one. Returns its key. */
+    suspend fun saveCategory(c: CategoryInfo): String {
+        val key = if (c.key.isEmpty() || c.isCustom) {
+            val own = CustomCategory(c.customId ?: 0, c.label, c.emoji, c.colorHex, c.income, c.image)
+            if (own.id == 0L) CategoryInfo.customKey(dao.insertCategory(own)) else { dao.updateCategory(own); own.key }
+        } else {
+            dao.saveBuiltInEdit(BuiltInEdit.from(c))
+            c.key
+        }
+        refreshCategories()
+        return key
+    }
+
+    suspend fun countIn(c: CategoryInfo): Int = dao.countInCategory(c.key)
+
+    /**
+     * Removes a category. Its entries move to the category with key [moveTo]; none are deleted.
+     * For a built-in, SMS that would have been filed there go to [moveTo] from now on.
+     */
+    suspend fun removeCategory(c: CategoryInfo, moveTo: String) {
+        require(Categories.canRemove(c) && moveTo != c.key) { "Can't move ${c.key} to $moveTo" }
+        db.withTransaction {
+            dao.moveCategory(c.key, moveTo)
+            dao.redirectRemoved(c.key, moveTo)
+            if (c.customId != null) dao.deleteCategory(c.customId) else dao.saveBuiltInEdit(BuiltInEdit.from(c, movedTo = moveTo))
+        }
         refreshCategories()
     }
 
-    private suspend fun refreshCategories() { Categories.custom = dao.customCategoriesOnce() }
+    /** Makes a removed built-in category available again. Entries that were moved stay where they are. */
+    suspend fun bringBack(c: CategoryInfo) {
+        dao.bringBack(c.key)
+        refreshCategories()
+    }
+
+    private suspend fun refreshCategories() {
+        Categories.custom = dao.customCategoriesOnce()
+        Categories.edits = dao.builtInEditsOnce().associateBy { it.key }
+    }
 
     /**
      * Stores a spend or income from an SMS. Returns the new row id, or -1 if this SMS was already stored.
      * [pending] = true means the user should review it, unless they already categorised the same payee before.
      * Null (importing old SMS) also accepts a category guessed from the name.
+     * [onOwnTransfer] gets the id of an earlier entry that turned out to be the other side of the same transfer.
      */
-    suspend fun addFromSms(sender: String, body: String, time: Long, spend: ParsedSpend, pending: Boolean?): Long {
+    suspend fun addFromSms(sender: String, body: String, time: Long, spend: ParsedSpend, pending: Boolean?, onOwnTransfer: (Long) -> Unit = {}): Long {
         if (pending == null && attachToExisting(body, time, spend)) return -1
         refreshCategories()
         val key = similarityKey(spend.merchant, body, spend.isCredit, spend.amount, spend.sourceName)
         val learned = withContext(Dispatchers.Default) { learned(key, spend.isCredit) }
-        val category = learned?.category ?: spend.suggestedCategory.name
+        val category = learned?.category ?: Categories.of(spend.suggestedCategory.name, spend.isCredit).key
         val e = Expense(
             amount = spend.amount,
             merchant = spend.merchant,
@@ -174,7 +232,13 @@ class ExpenseRepository private constructor(context: Context) {
             smsBody = body,
             isIncome = spend.isCredit,
         )
-        return dao.insert(e)
+        // In one transaction, because both SMS of a transfer can arrive at the same moment.
+        val (id, other) = db.withTransaction {
+            val id = dao.insert(e)
+            id to if (id > 0) fileOwnTransfer(e.copy(id = id)) else null
+        }
+        other?.let { onOwnTransfer(it.id) }
+        return id
     }
 
     /** When importing old SMS after a restore, connect the SMS to its restored entry instead of adding it twice. */
@@ -197,24 +261,24 @@ class ExpenseRepository private constructor(context: Context) {
      * SMS import) is updated from the file instead of being added again. Returns how many entries were added or updated.
      */
     suspend fun restore(rows: List<CsvExport.Row>): Int {
+        refreshCategories()
         val changed = db.withTransaction {
             val existing = dao.allOnce().groupBy { matchKey(it.timestamp, it.isIncome, it.amount) }
                 .mapValues { it.value.toMutableList() }
-            var custom = dao.customCategoriesOnce()
+            val current = listOf(false, true).associateWith { Categories.forPicker(it) }
+            val added = mutableMapOf<Pair<Boolean, String>, String>()
             var count = 0
             for (r in rows) {
-                val builtIn = Category.builtIn(r.income).firstOrNull { it.label == r.category }
-                val category = builtIn?.name ?: run {
-                    val own = custom.firstOrNull { it.income == r.income && it.name.equals(r.category, ignoreCase = true) }
-                    if (own != null) own.key
-                    else if (r.category.isBlank()) Category.fallback(r.income).name
-                    else {
-                        // The export has only the name; the emoji and colour can be changed in Settings.
-                        val c = CustomCategory(name = r.category, emoji = "🏷️", colorHex = 0xFF78909C, income = r.income)
-                        val id = dao.insertCategory(c)
-                        custom = custom + c.copy(id = id)
-                        CategoryInfo.customKey(id)
-                    }
+                val name = r.category.trim()
+                val category = when {
+                    name.isEmpty() -> Category.fallback(r.income).name
+                    else -> current.getValue(r.income).firstOrNull { it.label.equals(name, ignoreCase = true) }?.key
+                        // The file may be older than a rename or removal of a built-in category.
+                        ?: Category.builtIn(r.income).firstOrNull { it.label == name }?.let { Categories.of(it.name, r.income).key }
+                        ?: added.getOrPut(r.income to name.lowercase()) {
+                            // The export has only the name; the emoji and colour can be changed in Settings.
+                            CategoryInfo.customKey(dao.insertCategory(CustomCategory(name = name, emoji = "🏷️", colorHex = 0xFF78909C, income = r.income)))
+                        }
                 }
                 val unfiled = isFallback(category)
                 val match = existing[matchKey(r.timestamp, r.income, r.amount)]?.removeFirstOrNull()
@@ -250,7 +314,9 @@ class ExpenseRepository private constructor(context: Context) {
 
     companion object {
         private const val MINUTE = 60_000L
-        private const val CATCH_UP = 2
+        private const val CATCH_UP = 3
+        /** The two SMS of one transfer can be this far apart. */
+        private const val TRANSFER_WINDOW = 3 * 24 * 60 * MINUTE
 
         /** Whether a similar entry would change if it were filed under [category]. */
         fun Expense.needsFiling(category: String) = pending || this.category != category

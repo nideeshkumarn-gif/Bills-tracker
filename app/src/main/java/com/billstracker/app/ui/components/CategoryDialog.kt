@@ -44,7 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import com.billstracker.app.data.CustomCategory
+import com.billstracker.app.data.Categories
+import com.billstracker.app.model.Category
 import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.model.IconLibrary
 import com.billstracker.app.security.PinManager
@@ -59,24 +60,27 @@ private val swatches = listOf(
 )
 
 /**
- * Create or edit a custom category. [lockType] hides the expense / income switch
+ * Create or edit a category. [lockType] hides the expense / income switch
  * (used when adding from the expense editor, where the type is already chosen).
+ * For a new category, [onSave] gets one with an empty key.
  */
 @Composable
 fun CategoryDialog(
-    initial: CustomCategory?,
+    initial: CategoryInfo?,
     income: Boolean,
     lockType: Boolean,
-    onSave: (CustomCategory) -> Unit,
+    onSave: (CategoryInfo) -> Unit,
     onDismiss: () -> Unit,
-    onDelete: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
 ) {
-    var name by rememberSaveable { mutableStateOf(initial?.name ?: "") }
+    var name by rememberSaveable { mutableStateOf(initial?.label ?: "") }
     var emoji by rememberSaveable { mutableStateOf(initial?.emoji ?: IconLibrary.DEFAULT) }
     var image by rememberSaveable { mutableStateOf(initial?.image) }
     var color by rememberSaveable { mutableLongStateOf(initial?.colorHex ?: swatches[(System.currentTimeMillis() % swatches.size).toInt()]) }
     var isIncome by rememberSaveable { mutableStateOf(initial?.income ?: income) }
-    val canSave = name.isNotBlank()
+    // Two categories with one name can't be told apart in lists or in an exported file.
+    val taken = Categories.forPicker(isIncome).any { it.key != initial?.key && it.label.equals(name.trim(), ignoreCase = true) }
+    val canSave = name.isNotBlank() && !taken
 
     var choosingIcon by rememberSaveable { mutableStateOf(false) }
     var cropping by remember { mutableStateOf<Bitmap?>(null) }
@@ -114,6 +118,8 @@ fun CategoryDialog(
                         onValueChange = { v -> if (v.length <= 30) name = v },
                         label = { Text("Name") },
                         singleLine = true,
+                        isError = taken,
+                        supportingText = if (taken) { { Text("You already have this category") } } else null,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                         modifier = Modifier.weight(1f),
                     )
@@ -147,11 +153,12 @@ fun CategoryDialog(
                         )
                     }
                 }
-                if (onDelete != null) {
+                if (initial != null) {
                     Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = onDelete) { Text("Delete category", color = MaterialTheme.colorScheme.error) }
-                    Text(
-                        "Entries in this category move to ${if (isIncome) "Other income" else "Others"}.",
+                    if (onRemove != null) TextButton(onClick = onRemove) { Text("Remove category", color = MaterialTheme.colorScheme.error) }
+                    else Text(
+                        if (Category.isOwnTransfer(initial.key)) "This one can't be removed, because it keeps transfers between your own accounts out of the totals."
+                        else "This one can't be removed, because it holds everything that has no other category.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -160,11 +167,13 @@ fun CategoryDialog(
         confirmButton = {
             TextButton(enabled = canSave, onClick = {
                 onSave(
-                    (initial ?: CustomCategory(name = "", emoji = "", colorHex = 0)).copy(
-                        name = name.trim(),
+                    CategoryInfo(
+                        key = initial?.key ?: "",
+                        label = name.trim(),
                         emoji = emoji.trim().ifBlank { IconLibrary.DEFAULT },
                         colorHex = color,
                         income = isIncome,
+                        customId = initial?.customId,
                         image = image,
                     )
                 )

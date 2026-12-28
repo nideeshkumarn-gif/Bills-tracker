@@ -17,7 +17,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -55,6 +57,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.billstracker.app.data.Expense
+import com.billstracker.app.notify.EveningReminder
 import com.billstracker.app.security.PinManager
 import com.billstracker.app.settings.SettingsStore
 import com.billstracker.app.ui.screens.CreatePin
@@ -162,7 +165,6 @@ class MainActivity : FragmentActivity() {
     private fun MainScaffold(smsOk: Boolean, notifOk: Boolean, requestPermissions: () -> Unit) {
         val vm: MainViewModel = viewModel()
         val expenses by vm.expenses.collectAsStateWithLifecycle()
-        val customCategories by vm.customCategories.collectAsStateWithLifecycle()
         val settings by store.state.collectAsStateWithLifecycle()
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var editing by remember { mutableStateOf<Expense?>(null) }
@@ -207,7 +209,8 @@ class MainActivity : FragmentActivity() {
                 }
             },
             floatingActionButton = {
-                if (tab != 2) {
+                // Insights has its own Add button, because this one would cover the amounts there.
+                if (tab == 0) {
                     ExtendedFloatingActionButton(
                         onClick = { adding = true },
                         icon = { Icon(Icons.Filled.Add, null) },
@@ -218,19 +221,25 @@ class MainActivity : FragmentActivity() {
                 }
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize()) {
+            // Padding on the box, not inside the lists, keeps scrolled content out from under the status bar.
+            Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                val belowBar = PaddingValues(bottom = padding.calculateBottomPadding())
                 val list = expenses ?: emptyList()
                 AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tabs") { t ->
                     when (t) {
-                        0 -> HomeScreen(list, settings.monthlyBudget, padding) { editing = it }
-                        1 -> InsightsScreen(list, padding) { editing = it }
+                        0 -> HomeScreen(list, settings.monthlyBudget, belowBar) { editing = it }
+                        1 -> InsightsScreen(list, belowBar, onAdd = { adding = true }) { editing = it }
                         else -> SettingsScreen(
                             settings = settings,
-                            contentPadding = padding,
+                            contentPadding = belowBar,
                             smsGranted = smsOk,
                             notificationsGranted = notifOk,
                             biometricAvailable = biometricAvailable(),
                             onUpdate = { store.update(it) },
+                            onReminder = { on, minutes ->
+                                store.update { it.copy(reminder = on, reminderMinutes = minutes) }
+                                EveningReminder.onSettingsChanged(this@MainActivity)
+                            },
                             onRequestPermissions = requestPermissions,
                             onChangePin = { changingPin = true },
                             onImport = {
@@ -239,9 +248,6 @@ class MainActivity : FragmentActivity() {
                             },
                             onExport = { exportLauncher.launch("bills-tracker-export.csv") },
                             onRestore = { restoreLauncher.launch(arrayOf("*/*")) },
-                            customCategories = customCategories,
-                            onSaveCategory = { vm.saveCategory(it) },
-                            onDeleteCategory = { vm.deleteCategory(it) },
                         )
                     }
                 }

@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.billstracker.app.data.CustomCategory
 import com.billstracker.app.data.Expense
 import com.billstracker.app.data.ExpenseRepository
 import com.billstracker.app.notify.SpendNotifier
@@ -35,12 +34,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun undoSimilar(filed: List<Expense>, category: String) = viewModelScope.launch { repo.undoSimilar(filed, category) }
-
-    val customCategories: StateFlow<List<CustomCategory>> =
-        repo.customCategories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    fun saveCategory(c: CustomCategory) = viewModelScope.launch { repo.saveCategory(c) }
-    fun deleteCategory(c: CustomCategory) = viewModelScope.launch { repo.deleteCategory(c) }
 
     fun delete(e: Expense) = viewModelScope.launch { repo.delete(e); SpendNotifier.cancel(getApplication(), e.id) }
 

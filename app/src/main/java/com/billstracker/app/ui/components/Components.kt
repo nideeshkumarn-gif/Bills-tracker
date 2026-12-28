@@ -72,12 +72,12 @@ const val BADGE_CORNER = 0.32f
 const val BADGE_TINT = 0.18f
 
 @Composable
-fun CategoryBadge(category: CategoryInfo, size: Dp = 44.dp) {
+fun CategoryBadge(category: CategoryInfo, size: Dp = 44.dp, color: Color = category.color()) {
     Box(
         Modifier
             .size(size)
             .clip(RoundedCornerShape(size * BADGE_CORNER))
-            .background(category.color().copy(alpha = BADGE_TINT)),
+            .background(color.copy(alpha = BADGE_TINT)),
         contentAlignment = Alignment.Center,
     ) {
         val image = rememberIcon(category.image)
@@ -107,6 +107,7 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit, modifier: Modifier = Modifier) {
             val sub = buildString {
                 append(if (e.note.isNotBlank()) e.note else e.categoryInfo.label)
                 append(" · ").append(e.sourceLabel)
+                if (!e.countsInTotals) append(" · Not in totals")
             }
             Text(
                 sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -118,7 +119,7 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit, modifier: Modifier = Modifier) {
             Text(
                 (if (e.isIncome) "+" else "−") + Money.format(e.amount),
                 style = MaterialTheme.typography.titleMedium,
-                color = if (e.isIncome) IncomeGreen else Color.Unspecified,
+                color = if (!e.countsInTotals) MaterialTheme.colorScheme.onSurfaceVariant else if (e.isIncome) IncomeGreen else Color.Unspecified,
             )
             Text(Dates.time(e.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -141,18 +142,17 @@ fun DonutChart(slices: List<Slice>, centerTop: String, centerBottom: String, mod
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
             val total = slices.sumOf { it.value }.takeIf { it > 0 } ?: return@Canvas
             var start = -90f
-            val gap = if (slices.size > 1) 2.5f else 0f
             slices.forEach { s ->
                 val sweep = (s.value / total * 360f).toFloat() * progress.value
-                if (sweep > gap) {
-                    drawArc(s.color, start + gap / 2, sweep - gap, false, Offset(inset, inset), arcSize,
-                        style = Stroke(stroke, cap = StrokeCap.Butt))
-                }
+                // A thin slice gets a thinner gap, so that the gap never swallows it.
+                val gap = if (slices.size > 1) minOf(2.5f, sweep * 0.4f) else 0f
+                drawArc(s.color, start + gap / 2, sweep - gap, false, Offset(inset, inset), arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Butt))
                 start += sweep
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(centerTop, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(centerTop, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(centerBottom, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

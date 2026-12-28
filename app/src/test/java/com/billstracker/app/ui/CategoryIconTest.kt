@@ -8,7 +8,7 @@ import android.graphics.Paint
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.billstracker.app.R
-import com.billstracker.app.data.CustomCategory
+import com.billstracker.app.model.CategoryInfo
 import com.billstracker.app.ui.components.CategoryDialog
 import com.billstracker.app.ui.components.CropIconDialog
 import com.billstracker.app.util.CropFrame
@@ -60,9 +60,9 @@ class CategoryIconTest {
 
     @Test fun choosingAnIconReplacesThePicture() {
         val picture = sample(300, 300).let { IconImage.encode(it, CropFrame.cover(300, 300)) }
-        var saved: CustomCategory? = null
+        var saved: CategoryInfo? = null
         val screen = DialogScreen {
-            CategoryDialog(CustomCategory(3, "Chai", "🏷️", 0xFF26A69A, image = picture), income = false, lockType = true,
+            CategoryDialog(CategoryInfo("c:3", "Chai", "🏷️", 0xFF26A69A, income = false, customId = 3, image = picture), income = false, lockType = true,
                 onSave = { saved = it }, onDismiss = {})
         }
         screen.click("Save")
